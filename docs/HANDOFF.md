@@ -87,6 +87,35 @@ a cheap "is this a plan" filter. Run it as a small Slurm job (1 CPU) into `~/kel
 (never into the repo), then use the plans that pass as a real dev set for task A (no ground truth:
 report closure and visual checks; hand-label a few if useful).
 
+### D. Experiment: a vision-language model reads the plan (user, 2026-11-28; queued, run after resume)
+
+Idea from the user: use AI to *interpret* the plan instead of only training segmenters. (Driving a 3D
+tool such as Blender MCP was considered and rejected: 3D extrusion and IFC export are already
+deterministic and fast; the failures are in reading the 2D plan.) Unbuilt idea, to be measured.
+
+Hypothesis: a vision-language model (VLM) is good at the *semantics* that break on real plans
+(room stamps vs. dimensions, `178⁵` and `20,91 m²` in context, scale bars, several plans per sheet,
+"Garten"/"Vorhof"/"Altan" are not rooms, which dimension belongs to which wall) but bad at exact
+pixel positions. So use it as the reader, not the geometer:
+1. VLM -> structured JSON per plan: plans on the sheet (bboxes), scale (bar or dimensions), rooms
+   (name, stamped area, rough position), room adjacency, every dimension (value, unit, the walls or
+   axes it spans), exterior spaces to exclude.
+2. CV (classical / learned segmenter) gives precise line geometry as today.
+3. The geometry step fits the CV walls to the VLM's dimensions and room list (scale, closure,
+   room count and names as constraints), then IFC as today.
+4. Optional: VLM checks an overlay of the result on the input and lists errors for one more pass.
+
+Plan: branch `exp/vlm-reader`. Check first what exists (VLM floor-plan parsing papers/repos, e.g.
+work on LLM/VLM floor-plan understanding). Start with an open model on the cluster (GPUs via Slurm,
+logged in docs/EXPERIMENTS.md): e.g. Qwen2.5-VL-7B or -32B on an RTX A6000 (48 GB), 72B only if
+justified (both A100s). Claude (vision) only if the user puts an Anthropic API key on pascal
+(`ANTHROPIC_API_KEY`); never send the pilot's plans to an external API without consent.
+Data: the 5 real plans (`~/kelpod-data/real/user-feedback-2026-11-24/` 3 historic,
+`~/kelpod-data/real/din-web-2026-11-24/` 2 DIN web plans) plus val-synth for a regression check.
+Measure per plan vs. main: rooms found / room IoU (agent labels where they exist), closure, scale
+correct, runtime and cost per plan; report honestly (5 real plans are not a benchmark). Promote
+only through the protocol.
+
 ## Queued, not urgent (user, 2026-11-24 13:15 CET): make Kelpod work on real historic plans
 
 **Not a priority.** The user asked to keep working on what was in progress before (fine-tuning,
