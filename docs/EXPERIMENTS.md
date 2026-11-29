@@ -271,3 +271,25 @@ Hypothesis, change, data, GPU hours (with justification), results, decision. App
 - **Decision:** keep scale 0.65. Next: val-synth 200 plans for both seeds at 0.65 before the lead's
   locked run. A lighter encoder (ResNet-18) was not trained; it is the fallback if the real
   locked-run runtime exceeds +25 %.
+
+## ood-geometry (exp/ood-geometry): close dangling wall ends
+
+Why: on val-swiss / val-resplan wall F1 is 0.88 / 0.96 but closed 0.00 / 0.11 and room recall 0.51 / 0.68.
+Diagnosis on 20 val-resplan plans (dangling wall ends of the baseline, 56 ends in 18 not-closed plans):
+24 walls end free in open space 1-3 m from the next wall (partition stops where a door/opening was cut or
+the plan is open-plan), 22 stop 8-30 cm short of the wall they should meet (T not closed), 9 short
+free stubs (0.8-0.9 m). Open rooms are the main cause of low room recall: a room only exists when its
+wall ring is closed. The GT itself is not always closed (resplan_1005: a 4 m partition with a free end;
+Swiss floors: 40-100 free ends per floor), so `closed` on val-swiss stays near 0 by construction.
+Fix (`geometry/graph.py: close_free_ends`, params `close_node_m` 0.40, `close_ray_m` 3.0): every dangling
+end joins the nearest wall or wall end within 0.40 m, else is extended along its own direction to the
+first wall within 3.0 m. Applied after spur/loose-piece clean-up, before rooms. Tests:
+`tests/geometry/test_close_ends.py`.
+Cost: it adds wall length that the GT does not have where a partition really ends freely: wall precision
+-2.4 / -1.6 points and room precision -4.4 / -4.3 points on val-swiss / val-resplan (rule 3 would flag this).
+Measured (val smoke, 2 seeds, main -> branch, seed 0): see the report of job 130726 (CPU, 32 cores, 2.2 h,
+2000 runs). val-swiss room IoU 0.474 -> 0.651, recall 0.51 -> 0.70, closed 0 -> 0.06; val-resplan IoU 0.618
+-> 0.758, recall 0.68 -> 0.83, closed 0.11 -> 0.45; val-synth correct_closed 0.945 -> 0.990;
+correct_closed on swiss/resplan/cubicasa stays 0.00. Runtime unchanged (median +-2 %).
+Not done (ideas): drop free stubs shorter than 1 m; ray limit by room size; non-axis walls; why swiss
+`correct_closed` needs every room IoU >= 0.85.
