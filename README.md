@@ -9,27 +9,27 @@ See [KELPOD_CONTEXT.md](KELPOD_CONTEXT.md) for the product and
 <!-- status:start (kept current by the lead agent; see CLAUDE.md) -->
 ## Status
 
-_Last updated: 2026-11-29 07:03 CET. Numbers are synthetic unless marked "real"._
+_Last updated: 2026-11-29 17:46 CET. Numbers are synthetic unless marked "real"._
 
 **Done**
-- `main` = **`baseline-v1`**: the learned segmenter is the default. On the held-out synthetic test
-  splits, plans that come out closed and correct went from 30 % to 60 % (worse of 2 seeds).
-- `exp/learned-v2` (segmenter retrained on wider drawing styles, 6.5 GPU-h): locked run **failed**.
-  - Worse on the held-out test style and on fresh plans: -2.9 pp correct-closed on the primary
-    split, fresh 55 % -> 45 % for one seed.
-  - The dev proxies had predicted +6-8 pp. Wider training styles that exclude the held-out style do
-    not transfer to it. Not promoted.
-- Evaluation fixes, merged:
-  - the 2-runs-per-branch budget is now also counted on a branch's first run;
-  - the absolute runtime limit (p95 < 180 s) now applies only where the baseline meets it. On the
-    Swiss set the baseline itself needs about 193 s (whole storeys), so the limit failed every
-    candidate there. The relative +25 % rule still applies everywhere. **Please review this rule
-    change.**
+- **`baseline-v2` on `main` (29 Nov):** loose wall ends are now closed when that closes a room.
+  Locked run on held-out splits, worse of 2 seeds:
+  - plans closed and correct: held-out style 54 % -> 63 %, fresh plans 61 % -> 69 %;
+  - expert edits per plan: -13 to -21 %;
+  - room IoU on Swiss Dwellings / ResPlan / CubiCasa5k: +0.06 to +0.08.
+
+  Plans from those three datasets still almost never come out fully closed and correct.
+- `baseline-v1` (25 Nov): the learned segmenter became the default (30 % -> 60 % on held-out
+  synthetic plans).
+- `exp/learned-v2` (wider training styles): failed its locked run, not promoted.
+- Evaluation fixes: run-budget count; the absolute runtime limit applies only where the baseline
+  meets it (please review).
 
 **Doing now**
-- `exp/ood-geometry`: why the out-of-distribution plans (Swiss Dwellings / ResPlan renders) never
-  come out closed (0 %), although walls are found (wall F1 0.88 / 0.96). Diagnose and fix on
-  validation data only.
+- `eval/parallel-locked`: run the locked evaluation as one Slurm job per split and seed across free
+  nodes (about 1 h instead of 4-5 h), with identical numbers.
+- Experiment D (a vision-language model reads the plan) runs in its own agent job
+  (`exp/vlm-reader`). It will be reviewed when it reports.
 
 **Questions for you**
 - **How should real-plan improvements be promoted?** `exp/historic-v2` clearly helps your real

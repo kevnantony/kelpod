@@ -2,6 +2,18 @@
 
 Hypothesis, change, data, GPU hours (with justification), results, decision. Append only.
 
+## ood-geometry -> PROMOTED as baseline-v2 (2026-11-29)
+
+- **Change:** close dangling wall ends (snap <= 0.40 m; extend along the wall up to 3.0 m) only if
+  the closure is needed to close a room ring (leave-one-out on enclosed area); joins must not bend
+  the wall. Diagnosis on val-resplan: most open rooms came from partitions stopping 1-3 m short or
+  T-junctions 8-30 cm short. CPU only (val smoke 2 x 2.2 h on a full node; gate 4.2 h).
+- **Locked run 1 (Slurm 130739), worse seed s2:** test-synth correct-closed 0.537 -> 0.630
+  (+9.3 pp [+6.0, +12.7]), edit cost -12.9 %; fresh 0.605 -> 0.690 (+8.5 pp), edit cost -20.7 %;
+  test-ood room IoU CubiCasa 0.126 -> 0.184, ResPlan 0.626 -> 0.698, Swiss 0.557 -> 0.634
+  (correct-closed on test-ood stays ~0); primary room IoU +0.057 [+0.050, +0.064]; no rule-3
+  regression; runtime unchanged. Rules 1-6 pass. **Promoted: main = baseline-v2.**
+
 ## learned-v2 results (2026-11-29, branch exp/learned-v2 @ b78b5e6)
 
 - **Dev proxies (synthetic; baseline-v1 s1/s2 -> learned-v2 s1/s2), job 129107:** hard proxy end to

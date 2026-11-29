@@ -280,6 +280,8 @@ tell the user in README status which of the 3 plans now work.
   pooled + fresh). A full locked run now takes ~4.5 h on 8 physical cores: submit gates as Slurm
   jobs with -c 16. Closed experiments: din-web-v2 (2 runs, gain too small), ocr-fast (negative).
   Waiting for the founders: historic-v2 (real-plan gains, no real split), held-out style vs poché.
+- [x] baseline-v2 on main (2026-11-29): evidence-gated closure of dangling wall ends
+  (exp/ood-geometry), locked PASS (test-synth 0.537 -> 0.630, fresh 0.605 -> 0.690, worse seed).
 - [ ] Continuous improvement (approved 2026-11-23; never checked, runs until a person stops the loop):
   2026-11-24 14:10: eval/learned-runner and a load-aware OCR timing test merged into main.
   Historic plans (top priority) measured: classical 9/1/2 rooms, learned (r34) 4/1/0 rooms, none
