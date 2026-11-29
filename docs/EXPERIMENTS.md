@@ -2,6 +2,104 @@
 
 Hypothesis, change, data, GPU hours (with justification), results, decision. Append only.
 
+## vlm-reader: experiment D, a VLM reads the plan (2026-11-29, branch exp/vlm-reader, not gated)
+
+- **Hypothesis:** a vision-language model is good at the semantics that break on real plans (room
+  stamps, dimension values and units, overall size, exterior spaces, several drawings per sheet)
+  and bad at pixel positions. Used as the *reader*, with CV still the *geometer*, it should close
+  more plans correctly.
+- **Literature check (web, snippets only, not verified in full):**
+  - AECV-Bench 2026: VLMs reach ~0.95 on text/OCR QA in drawings but only 0.40-0.55 on symbol
+    counting.
+  - Zero-shot room-area estimation by VLMs is clearly below image analysis.
+  - FloorplanVLM 2026 is a trained (not zero-shot) model.
+  - 2026 work on LLM-guided parsing pairs YOLO walls with an LLM room graph.
+  - Consistent message: use VLMs for text and semantics, not coordinates.
+- **Change (all behind `KELPOD_VLM=1` / `convert(vlm=True)`; off = main's behaviour):**
+  - `src/kelpod/vlm/`: Gemma 4 31B (`gemma-4-31b-it`) via KISSKI, cached (model, prompt hash,
+    image hash), key limits enforced in the client.
+  - Prompt v1, and prompt v2 (stricter room definition plus dimension chains); JSON output.
+  - The reading is used for:
+    - crop to the main drawing;
+    - drop OCR dimensions the VLM never read;
+    - scale from the overall size if both extents fit the CV walls within 4 %;
+    - add or correct room stamps;
+    - drop closed areas labelled only as exterior;
+    - a closure search over 24 looser gap/junction tolerances, keeping the variant that closes the
+      most stamped rooms (base parameters win ties).
+- **Reading alone (`scripts/vlm_reader_eval.py`):**
+  - val-synth 200, synthetic, v2, native: overall width/depth within 1 % on 200/200; room names
+    1.00; stamped areas 1.00; dimension values recall 0.86, precision 0.97.
+  - v1 vs v2 (20 plans): dimension recall 0.59 vs 0.86. 2x upscale: no gain.
+  - Real DIN web plans (agent labels by eye; not ground truth):
+
+    | plan | native v1 | native v2 | up2 v2 | tiles v2 |
+    |---|---|---|---|---|
+    | Positionsplan: overall 10.50 x 14.70 m | exact | exact | exact | exact |
+    | Positionsplan: dim recall / precision | 0.58 / 0.95 | 0.88 / 0.88 | 0.85 / 0.90 | 0.97 / 0.43 |
+    | efh: room names found (of 11) | 8 | 8 | 8 | 8 |
+    | efh: stamped areas right (of 10) | 5 | 5 | 4 | 5 |
+    | efh: exterior (2 terraces) | 2/2 | 2/2 | 2/2 | 2/2 |
+
+    efh total dimensions are illegible at 550 px ("13?0"; the VLM reads 13.80 x 13.69 m, the
+    outermost chain sums to 13.17 m), so there is no scale reference for efh.
+  - Latency: median 52 s, p95 72 s, max 109 s per request; median 1.1k prompt / 2.5k completion
+    tokens.
+- **Pipeline per plan, main (detached worktree at a885e7e) vs. VLM side (same harness as
+  locked_eval, offline from the cache, learned-v1):**
+  - Plans where either side was killed by the node (SIGBUS, exit -7, transient, on both sides, 1-2
+    per job) are excluded pairwise.
+
+    | run (val-synth, synthetic) | n | correct-closed main -> vlm (better/worse) | edit cost | room IoU |
+    |---|---|---|---|---|
+    | all parts, seed 1 (job 130758) | 200 | 0.945 -> 0.980 (7/0) | 0.780 -> 0.535 | 0.972 -> 0.980 |
+    | all parts, seed 1, rerun (130780) | 198 | 0.944 -> 0.980 (7/0) | 0.788 -> 0.540 | 0.972 -> 0.980 |
+    | all parts, seed 2 (130781) | 199 | 0.920 -> 0.950 (6/0) | 0.894 -> 0.709 | 0.963 -> 0.971 |
+    | ablation: no search (130777) | 200 | 0.945 -> 0.945 (0/0) | 0.780 -> 0.780 | 0.972 -> 0.972 |
+    | ablation: no dimension filter (130776) | 199 | 0.945 -> 0.980 (7/0) | 0.784 -> 0.538 | 0.972 -> 0.980 |
+    | ablation: dimension filter + search only (130778) | 200 | 0.945 -> 0.980 (7/0) | 0.780 -> 0.535 | 0.972 -> 0.980 |
+    | ablation: search only, OCR stamps (130773) | 198 | 0.944 -> 0.980 (7/0) | 0.788 -> 0.540 | 0.972 -> 0.980 |
+
+  - Real DIN web plans (both sides, seed 1 and seed 2):
+    - efh: 0 rooms both sides with seed 1. With seed 2: main 1 unnamed room, footprint
+      5.8 x 6.4 m (1:100 guess, wrong); VLM side 0 rooms, scale from the VLM, footprint
+      13.7 x 12.7 m, 44 walls, 9 components.
+    - Positionsplan: 0 rooms on both sides, both seeds. Scale from OCR dimensions, about right on
+      both (43.6 mm/px vs ~43.7 measured by hand). The VLM's 10.50 x 14.70 m was rejected because
+      the raw CV wall extent includes the legend hatching.
+  - Pipeline runtime without the API call: +5 s (seed 1, contended node), +0.1 s (seed 2). With
+    the API call: +~52 s per plan, which fails the +25 % rule unless it is run concurrently.
+- **Attribution:** all closure gains on synthetic plans come from the closure search, and OCR
+  stamps alone drive it equally well. The VLM-specific constraints change nothing measurable on
+  synthetic plans (OCR already reads them well). On the 2 real plans the CV walls are too broken
+  for any constraint to close rooms.
+- **Jobs (CPU, ampere / volta; expected vs measured):**
+  - Sizing assumption: 2 sides x 202 plans at 10-25 s per run, about 1.5-2.5 CPU-h per full run.
+    Measured 70-200 s per run on shared nodes (8-24 pipeline CPU-h per full run, 10-25 CPU-h
+    allocated). The underestimate came from node contention: up to 5 of these jobs were on one
+    node.
+  - 130751: failed at once (`/usr/bin/time` missing).
+  - 130752-57: cancelled before they started (worker count / missing results).
+  - 130759-61: ablations invalid (`sbatch --export` split the comma list, so `KELPOD_VLM_PARTS`
+    held only its first item); about 18 CPU-h wasted, results moved to `runs/vlm/invalid/`.
+  - Valid jobs: 130758, 130773, 130774, 130776-78, 130780-82. In total about 90 CPU-h allocated,
+    about 85 pipeline CPU-h used.
+- **API use:** 289 own requests on 2026-11-29 (cap 800/day, 400/hour), 0 x 429. Every answer is
+  cached in `~/kelpod-runs/vlm-reader/cache` (outside the repo; DIN plan licences are unchecked).
+- **Local model for the 3 private historic plans:**
+  - `google/gemma-4-31B-it` (Apache-2.0, 59 GB bf16) downloaded to `~/kelpod-models` (job
+    130744).
+  - The A100s here have 40 GB, and the V100s lack torch kernels, so the setup is 2x RTX A6000
+    with tensor parallel and vLLM nightly cu129 (the driver supports CUDA 12.4).
+  - Failed setup attempts: 130745-48, 130770-72, 130775, 130749 (CUDA 13 wheel); together under
+    0.05 GPU-h.
+  - 130779 is queued (expected 1-2 GPU-h). Status: see below.
+- **Decision:** not promoted, and not a candidate in this form. The API adds ~50 s per plan and the
+  measured gain does not depend on the VLM. Follow-up idea, not built: `exp/stamp-closure-search`,
+  the same search triggered by OCR stamps without the VLM, through the protocol. For real plans,
+  wall detection is the bottleneck. The VLM reading is ready to use as a constraint once walls
+  close; ideas left untested: VLM chains as fit constraints, VLM overlay critique.
+
 ## learned-v2 results (2026-11-29, branch exp/learned-v2 @ b78b5e6)
 
 - **Dev proxies (synthetic; baseline-v1 s1/s2 -> learned-v2 s1/s2), job 129107:** hard proxy end to

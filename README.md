@@ -27,6 +27,14 @@ _Last updated: 2026-11-29 07:03 CET. Numbers are synthetic unless marked "real".
     change.**
 
 **Doing now**
+- `exp/vlm-reader` (experiment D, 2026-11-29 17:30 CET): Gemma 4 31B reads the plan via the
+  KISSKI API.
+  - The reading is near perfect on 200 synthetic plans (overall size 200/200, room stamps 100 %,
+    dimensions 86 %).
+  - val-synth correct-closed 0.945 -> 0.980 (synthetic). That gain comes from a closure search
+    that works with OCR stamps alone, without the VLM.
+  - The 2 real DIN plans are unchanged (0 rooms: the walls are too broken).
+  - Not promoted; see `VLM_REPORT.md` on the branch.
 - `exp/ood-geometry`: why the out-of-distribution plans (Swiss Dwellings / ResPlan renders) never
   come out closed (0 %), although walls are found (wall F1 0.88 / 0.96). Diagnose and fix on
   validation data only.
