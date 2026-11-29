@@ -117,6 +117,121 @@ def node_segments(segs: list[Seg], eps: float) -> list[Seg]:
     return out
 
 
+def close_free_ends(segs: list[Seg], prm: GeometryParams) -> tuple[list[Seg], int]:
+    """Join all dangling wall ends (see :func:`closure_candidates`). Returns new segments (not yet
+    noded) and the count."""
+    new = list(segs)
+    cands = closure_candidates(segs, prm)
+    for i, seg, _ in cands:
+        new[i] = seg
+    return new, len(cands)
+
+
+def _enclosed_area(segs: list[Seg], prm: GeometryParams) -> float:
+    gb = GraphBuilder(node_segments(segs, eps=prm.node_tol_m / 2), prm)
+    nodes, walls = gb.finish()
+    return sum(r.area_m2 for r in find_rooms(nodes, walls, prm)[0])
+
+
+def close_open_rooms(segs: list[Seg], prm: GeometryParams) -> tuple[list[Seg], int]:
+    """Like :func:`close_free_ends`, but a closure longer than ``close_free_m`` is kept only if
+    it is needed to close a room ring (the enclosed room area drops by more than
+    ``min_room_area_m2`` when it is left out; merely splitting a closed room does not count), so
+    partitions that really end freely stay free."""
+    cands = closure_candidates(segs, prm)
+    if not cands:
+        return list(segs), 0
+    keep = [True] * len(cands)
+
+    def build() -> list[Seg]:
+        out = list(segs)
+        for k, (i, seg, _) in zip(keep, cands, strict=True):
+            if k:
+                out[i] = seg
+        return out
+
+    best = _enclosed_area(build(), prm)
+    for k in sorted(range(len(cands)), key=lambda k: -cands[k][2]):  # longest first
+        if cands[k][2] <= prm.close_free_m:
+            continue
+        keep[k] = False
+        a = _enclosed_area(build(), prm)
+        if a > best - prm.min_room_area_m2:
+            best = min(best, a)  # not needed
+        else:
+            keep[k] = True
+    return build(), sum(keep)
+
+
+def closure_candidates(segs: list[Seg], prm: GeometryParams) -> list[tuple[int, Seg, float]]:
+    """(segment index, replacement segment, closure length) for every dangling wall end that can
+    join the nearest wall or wall end within ``close_node_m``, else be extended along its own
+    direction to the first wall within ``close_ray_m``."""
+    tol = max(prm.node_tol_m, 1e-3)
+    ends: dict[tuple[int, int], list[tuple[int, int]]] = {}
+    for i, s in enumerate(segs):
+        for k, p in enumerate((s.p0, s.p1)):
+            ends.setdefault((round(p[0] / tol), round(p[1] / tol)), []).append((i, k))
+    free = [v[0] for v in ends.values() if len(v) == 1 and segs[v[0][0]].length > 1e-6]
+    new = list(segs)
+    out: list[tuple[int, Seg, float]] = []
+    for i, k in free:
+        s = new[i]
+        n_pt, o_pt = (s.p0, s.p1) if k == 0 else (s.p1, s.p0)
+        L = s.length
+        u = ((n_pt[0] - o_pt[0]) / L, (n_pt[1] - o_pt[1]) / L)
+        best: tuple[float, Point] | None = None
+        for j, o in enumerate(new):
+            if j == i:
+                continue
+            q0, q1 = o.p0, o.p1
+            sv = (q1[0] - q0[0], q1[1] - q0[1])
+            Ls = math.hypot(*sv)
+            if Ls < 1e-9:
+                continue
+            # nearest point of the other wall (for wall ends and walls within close_node_m)
+            w = ((n_pt[0] - q0[0]) * sv[0] + (n_pt[1] - q0[1]) * sv[1]) / (Ls * Ls)
+            w = min(1.0, max(0.0, w))
+            c = (q0[0] + w * sv[0], q0[1] + w * sv[1])
+            d = math.dist(c, n_pt)
+            if d <= prm.close_node_m:
+                for e in (q0, q1):  # prefer a wall end
+                    if math.dist(e, n_pt) <= prm.close_node_m and math.dist(e, n_pt) <= d + 0.15:
+                        c, d = e, math.dist(e, n_pt)
+                        break
+                # the wall must not bend: the join lies (nearly) in the wall's own direction
+                lateral = abs(_cross(u, (c[0] - n_pt[0], c[1] - n_pt[1])))
+                ahead = (c[0] - n_pt[0]) * u[0] + (c[1] - n_pt[1]) * u[1]
+                if lateral <= max(0.05, 0.3 * abs(ahead)) and ahead >= -0.05 and (
+                    best is None or d < best[0]
+                ):
+                    best = (d, c)
+                    continue
+                if d < 1e-9:
+                    continue
+                # otherwise fall through to the ray test below
+            den = _cross(u, sv)
+            if abs(den) < 1e-9 * Ls:
+                # collinear wall ahead: join its nearer end
+                for e in (q0, q1):
+                    t = (e[0] - n_pt[0]) * u[0] + (e[1] - n_pt[1]) * u[1]
+                    off = abs(_cross(u, (e[0] - n_pt[0], e[1] - n_pt[1])))
+                    if 0 < t <= prm.close_ray_m and off < 0.1 and (best is None or t < best[0]):
+                        best = (t, e)
+                continue
+            qp = (q0[0] - n_pt[0], q0[1] - n_pt[1])
+            t = _cross(qp, sv) / den
+            uu = _cross(qp, u) / den
+            eps = 0.05 / Ls
+            if 0 < t <= prm.close_ray_m and -eps <= uu <= 1 + eps and (best is None or t < best[0]):
+                best = (t, (n_pt[0] + t * u[0], n_pt[1] + t * u[1]))
+        if best is None:
+            continue
+        d, c = best
+        out.append((i, Seg(c, s.p1, s.t, s.kind) if k == 0 else Seg(s.p0, c, s.t, s.kind), d))
+    return out
+
+
 class GraphBuilder:
     """Mutable node/wall graph with merge, spur and component clean-up."""
 
