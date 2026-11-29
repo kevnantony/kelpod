@@ -105,11 +105,26 @@ pixel positions. So use it as the reader, not the geometer:
    room count and names as constraints), then IFC as today.
 4. Optional: VLM checks an overlay of the result on the input and lists errors for one more pass.
 
-Plan: branch `exp/vlm-reader`. Check first what exists (VLM floor-plan parsing papers/repos, e.g.
-work on LLM/VLM floor-plan understanding). Start with an open model on the cluster (GPUs via Slurm,
-logged in docs/EXPERIMENTS.md): e.g. Qwen2.5-VL-7B or -32B on an RTX A6000 (48 GB), 72B only if
-justified (both A100s). Claude (vision) only if the user puts an Anthropic API key on pascal
-(`ANTHROPIC_API_KEY`); never send the pilot's plans to an external API without consent.
+Model (user's choice, 2026-11-29): **Gemma 4 31B** (`gemma-4-31b-it`) via the KISSKI / GWDG
+Chat AI API (`https://chat-ai.academiccloud.de/v1`, OpenAI-compatible, image input). Why: in a
+quick probe on 2026-11-29 (2 public plans, one call each, prompt asks for dimension chains and room
+stamps as JSON) it was the only one of 9 models (KISSKI and L3S LLMHub) that returned complete
+JSON: on the structural plan (Fig. 134) overall width and depth exact (10.50 x 14.70 m), top chain
+2/5 (missed one 0.24 wall); on the DIN web plan (efh-erdgeschoss-550) all 11 room stamps with
+areas, 13 s. The reasoning models (Qwen 3.5/3.6/3.8, Mistral Large 4, GLM 5.3) spent the
+2500-token budget thinking and returned nothing; a rerun with a larger budget was in flight. L3S
+LLMHub answered 503 / timed out that day. One probe on two plans is a smoke test, not a ranking.
+- Key: `KISSKI_API_KEY` in the environment on pascal, set by the user (a key for Kelpod only, not
+  the one the DAISEC chatbot uses). If it is missing, ask; never borrow other keys.
+- Limits per key: 10 requests / 10 s, 400 / hour, 800 / day. Cache every answer on disk keyed by
+  (model, prompt hash, image hash) so reruns cost nothing; respect `retry-after` on 429.
+- Use `temperature` 0, send the plan at its native resolution (also try a 2x upscale and tiles for
+  low-res scans), keep the raw answers in the experiment folder.
+- Privacy: public plans (DIN web plans, synthetic plans) may go to the API. Do not send the user's
+  uploaded historic plans or anything from the pilot to an external API without the user's consent;
+  for those run Gemma 4 locally on the cluster (open weights; check size and licence first, log
+  GPU hours in docs/EXPERIMENTS.md) or skip them.
+- Still check first what exists (VLM floor-plan parsing papers/repos). Branch `exp/vlm-reader`.
 Data: the 5 real plans (`~/kelpod-data/real/user-feedback-2026-11-24/` 3 historic,
 `~/kelpod-data/real/din-web-2026-11-24/` 2 DIN web plans) plus val-synth for a regression check.
 Measure per plan vs. main: rooms found / room IoU (agent labels where they exist), closure, scale
