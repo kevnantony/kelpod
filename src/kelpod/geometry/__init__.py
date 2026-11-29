@@ -58,12 +58,19 @@ def run(
     ocr: OcrAnnotations,
     *,
     params: GeometryParams | None = None,
+    vlm=None,
 ) -> PlanGraph:
-    """Turn pixel-space segmentation plus OCR into a closed plan-space graph with a report."""
+    """Turn pixel-space segmentation plus OCR into a closed plan-space graph with a report.
+
+    ``vlm``: optional :class:`kelpod.vlm.apply.VlmHints` (experiment D, off by default): a
+    vision-language model's reading of the plan used as constraints (main-plan crop, OCR
+    dimension filter, overall size for the scale, room stamps, exterior spaces)."""
     prm = params or GeometryParams()
     ocr = ocr if ocr is not None else OcrAnnotations()
     try:
-        return _run(page, seg, ocr, prm)
+        if vlm is not None:
+            return _run_vlm_search(page, seg, ocr, prm, vlm)
+        return _run(page, seg, ocr, prm, vlm)
     except Exception as exc:  # last resort: the pipeline must always get a graph back
         log.exception("geometry step failed")
         base = page.m_per_px_from_scale
@@ -80,18 +87,77 @@ def run(
         return graph
 
 
+def _closure_variants(prm: GeometryParams) -> list[GeometryParams]:
+    """Base params first, then looser gap/junction tolerances (VLM-guided closure search)."""
+    from dataclasses import replace
+    from itertools import product
+
+    out = [prm]
+    for end_tol, gap, bridge, free in product((0.25, 0.5, 0.8), (0.30, 0.6), (2.6, 3.5),
+                                              (0.30, 0.6)):  # fmt: skip
+        v = replace(prm, end_tol_min_m=max(prm.end_tol_min_m, end_tol),
+                    small_gap_m=max(prm.small_gap_m, gap),
+                    max_bridge_m=max(prm.max_bridge_m, bridge),
+                    free_snap_m=max(prm.free_snap_m, free))  # fmt: skip
+        if v not in out:
+            out.append(v)
+    return out
+
+
+def _named_score(graph: PlanGraph) -> tuple[int, int]:
+    named = sum(1 for r in graph.rooms if r.name)
+    clash = sum(
+        1 for i in (graph.report.issues if graph.report else []) if "fall into the same room" in i
+    )
+    return named, clash
+
+
+def _run_vlm_search(page, seg, ocr, prm, vlm) -> PlanGraph:
+    """Run the geometry with the VLM hints; if room stamps exist, also try looser closure
+    tolerances and keep the variant that closes the most named rooms (ties: base params)."""
+    import copy
+    import os
+
+    base = _run(page, seg, ocr, prm, copy.deepcopy(vlm))
+    if "search" not in vlm.parts or os.environ.get("KELPOD_VLM_SEARCH", "1") == "0":
+        return base
+    n_stamps = len(vlm.reading.interior_rooms()) if vlm.reading.ok else 0
+    if n_stamps == 0:
+        return base
+    best, best_key, best_i = base, None, 0
+    for i, v in enumerate(_closure_variants(prm)):
+        g = base if i == 0 else _run(page, seg, ocr, v, copy.deepcopy(vlm))
+        named, clash = _named_score(g)
+        key = (named - clash, -i)
+        if best_key is None or key > best_key:
+            best, best_key, best_i = g, key, i
+    if best_i and best.report is not None:
+        best.report.issues.insert(
+            0,
+            f"VLM: looser closure tolerances (variant {best_i}) close "
+            f"{_named_score(best)[0]} named room(s) instead of {_named_score(base)[0]}.",
+        )
+    return best
+
+
 def _finite(*vals: float) -> bool:
     return all(isinstance(v, (int, float)) and math.isfinite(v) for v in vals)
 
 
 def _run(
-    page: RasterPage, seg: Segmentation, ocr: OcrAnnotations, prm: GeometryParams
+    page: RasterPage, seg: Segmentation, ocr: OcrAnnotations, prm: GeometryParams, vlm=None
 ) -> PlanGraph:
     issues: list[str] = []
+    if vlm is not None:
+        from kelpod.vlm.apply import prepare
+
+        seg, ocr = prepare(vlm, seg, ocr)
 
     # 1. scale and residual skew ---------------------------------------------------------------
     m_per_px, scale_source, scale_issues = estimate_scale(page, ocr.dimensions, prm)
     issues += scale_issues
+    if vlm is not None:
+        m_per_px, scale_source = _vlm_scale(vlm, seg, m_per_px, scale_source, issues)
     raw = [
         w
         for w in (seg.walls if seg is not None else [])
@@ -200,6 +266,15 @@ def _run(
         )
 
     rooms, n_small = find_rooms(nodes, walls, prm)
+    if vlm is not None:
+        from kelpod.vlm.apply import drop_exterior_rooms
+
+        n_ext = drop_exterior_rooms(vlm, rooms, frame.to_m)
+        if n_ext:
+            issues.append(
+                f"VLM: {n_ext} closed area(s) labelled as exterior space (terrace, garden, "
+                "courtyard ...) are not rooms."
+            )
     if n_small:
         issues.append(
             f"Ignored {n_small} enclosed area(s) smaller than {prm.min_room_area_m2:g} m² "
@@ -228,10 +303,34 @@ def _run(
     # 5. checks --------------------------------------------------------------------------------
     report = check(graph)
     report.dimension_residual_m = residual
+    if vlm is not None:
+        rd = vlm.reading
+        if rd.ok and rd.interior_rooms():
+            n_v = len(rd.interior_rooms())
+            if n_v != len(rooms):
+                issues.append(f"VLM: the plan names {n_v} room(s); the geometry has {len(rooms)}.")
+        issues = vlm.notes + issues
     report.issues = issues + report.issues
     _room_closure_vs_segmentation(report, graph, seg, frame, prm)
     graph.report = report
     return graph
+
+
+def _vlm_scale(vlm, seg, m_per_px: float, source: str, issues: list[str]) -> tuple[float, str]:
+    """Use the VLM's overall size when OCR gave no scale, or when it disagrees by > 5 %."""
+    from kelpod.vlm.apply import vlm_scale
+
+    s = vlm_scale(vlm, seg)
+    if s is None:
+        return m_per_px, source
+    if source == "dimensions" and abs(m_per_px / s - 1.0) <= 0.05:
+        return m_per_px, source
+    rd = vlm.reading
+    issues.append(
+        f"VLM: scale from the overall size {rd.overall_width_m:.2f} x {rd.overall_depth_m:.2f} m "
+        f"over the wall extent ({s * 1000:.3f} mm/px; was {m_per_px * 1000:.3f} from {source})."
+    )
+    return s, "vlm"
 
 
 def _dims_m(ocr: OcrAnnotations, frame: Frame) -> list[DimM]:

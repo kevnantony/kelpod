@@ -10,6 +10,8 @@ as geometry; positions only decide *which* CV element or OCR label a VLM value b
   the OCR dimensions gave no scale or disagree with it (both VLM extents must agree).
 * ``stamps``: VLM room stamps (name, stamped area) added where OCR found none; stamped areas
   corrected where OCR read them wrong (``20,91 m²`` -> ``2091``).
+* ``search``: looser closure tolerances tried in the geometry step; the variant that closes the
+  most rooms carrying a (VLM or OCR) stamp wins, base parameters on ties.
 * ``exterior``: closed regions that contain only an exterior label (Terrasse, Garten, Vorhof ...)
   are not rooms.
 
@@ -27,7 +29,7 @@ from kelpod.contracts import OcrAnnotations, Point, RoomStamp, Segmentation
 
 from .reading import VlmReading
 
-ALL_PARTS = ("crop", "dims", "scale", "stamps", "exterior")
+ALL_PARTS = ("crop", "dims", "scale", "stamps", "exterior", "search")
 
 
 def parts() -> set[str]:
@@ -101,7 +103,7 @@ def prepare(
         vals.append(r.overall_width_m)
     if r.overall_depth_m:
         vals.append(r.overall_depth_m)
-    if "dims" in hints.parts and len(vals) >= 4 and ocr.dimensions:
+    if "dims" in hints.parts and len(vals) >= 8 and ocr.dimensions:
         keep = [d for d in ocr.dimensions if any(_close(d.value_m, v) for v in vals)]
         dropped = len(ocr.dimensions) - len(keep)
         if dropped and len(keep) >= 2:
@@ -144,8 +146,13 @@ def prepare(
             hints.interior_anchors.append(p)
             if "stamps" in hints.parts:
                 ocr.room_stamps.append(
-                    RoomStamp(name=rm.name, area_m2=rm.area_m2, text=f"[vlm] {rm.name}",
-                              anchor=p, confidence=0.5)  # fmt: skip
+                    RoomStamp(
+                        name=rm.name,
+                        area_m2=rm.area_m2,
+                        text=f"[vlm] {rm.name}",
+                        anchor=p,
+                        confidence=0.5,
+                    )  # fmt: skip
                 )
                 added += 1
         hints.interior_anchors += [s.anchor for s in ocr.room_stamps]
@@ -193,6 +200,21 @@ def vlm_scale(hints: VlmHints, seg: Segmentation | None, rot_deg: float = 0.0) -
     return (sw + sd) / 2
 
 
-def is_exterior_only(hints: VlmHints, poly) -> bool:
-    """True if the polygon (shapely, plan metres via ``to_m``) holds an exterior label only."""
-    return False  # placeholder; see drop_exterior_rooms
+def drop_exterior_rooms(hints: VlmHints, rooms: list, to_m) -> int:
+    """Remove closed regions that hold an exterior label and no interior label; returns count."""
+    if "exterior" not in hints.parts or not hints.exterior_anchors:
+        return 0
+    from shapely.geometry import Point as SPoint
+    from shapely.geometry import Polygon
+
+    ext = [SPoint(to_m(p)) for p in hints.exterior_anchors]
+    inn = [SPoint(to_m(p)) for p in hints.interior_anchors]
+    keep, n = [], 0
+    for r in rooms:
+        poly = Polygon(r.polygon)
+        if any(poly.contains(q) for q in ext) and not any(poly.contains(q) for q in inn):
+            n += 1
+            continue
+        keep.append(r)
+    rooms[:] = keep
+    return n

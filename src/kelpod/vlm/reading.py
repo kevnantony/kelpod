@@ -228,22 +228,168 @@ def page_png(image: np.ndarray, variant: str = "native") -> bytes:
     return buf.getvalue()
 
 
+def vlm_image(source, page_index: int = 0, dpi: float = 200.0) -> np.ndarray:
+    """The image the VLM sees: raster inputs at their native resolution (the clean step
+    resamples them), PDFs rendered at ``dpi`` like the pipeline; 8-bit grayscale. Same page
+    frame as the cleaned page up to the clean step's small deskew, so 0..1000 positions map."""
+    from pathlib import Path
+
+    from PIL import Image
+
+    p = Path(source)
+    if p.suffix.lower() == ".pdf":
+        from kelpod.clean.io import load
+
+        return load(p, dpi=dpi)[page_index]
+    im = Image.open(p)
+    if page_index:
+        im.seek(page_index)
+    return np.array(im.convert("L"))
+
+
 def pick_variant(image: np.ndarray) -> str:
     """2x upscale for small scans (longest side under 1000 px), native otherwise."""
     return "up2" if max(image.shape[:2]) < 1000 else "native"
 
 
-def read_plan(image: np.ndarray, *, variant: str | None = None, model: str | None = None
-              ) -> VlmReading:  # fmt: skip
-    """Ask the VLM; never raises (errors end up in ``reading.error``)."""
+PROMPT_V2 = PROMPT.replace(
+    """ "rooms": [{"name": str, "area_m2": number | null, "center": [x, y], "exterior": bool}],""",
+    """ "rooms": [{"name": str, "area_m2": number | null, "center": [x, y], "exterior": bool}],
+     // a room is a space with a room stamp or room name (Wohnen, Küche, Bad, Flur, Zimmer,
+     // Kammer, Stube, Diele, Treppe ...). NOT rooms: slab or beam labels (Massivplatte,
+     // Unterzug, Sturz), position numbers, material notes, legends, dimension texts.""",
+).replace(
+    """ "n_rooms": int""",
+    """ "chains": [{"orient": "h" | "v", "side": "top" | "bottom" | "left" | "right" | "inside",
+             "row": int, "values_m": [number, ...], "total_m": number | null}],
+     // the same dimensions grouped into chains, left-to-right or top-to-bottom; total_m =
+     // the overall dimension that spans this chain if one is drawn
+ "n_rooms": int""",
+)
+
+TILE_PROMPT = """This image is one tile (part) of a scanned architectural floor plan (German
+conventions, DIN 1356-1). Read only what is fully visible in this tile and return ONE JSON object,
+nothing else. Coordinates are normalised to THIS TILE: x 0 (left) to 1000 (right), y 0 (top) to
+1000 (bottom).
+Units: "4,27" = 4.27 m; integers on dimension lines are centimetres ("427" = 4.27 m); a small
+raised digit is millimetres ("178 with raised 5" = 1.785 m). Convert lengths to metres.
+{
+ "rooms": [{"name": str, "area_m2": number | null, "center": [x, y], "exterior": bool}],
+     // room stamps / names only (exterior = Terrasse, Balkon, Garten, Hof, Vorhof, Altan ...)
+ "dimensions": [{"value_m": number, "text": str, "orient": "h" | "v",
+                 "center": [x, y]}]    // every dimension number in the tile
+}"""
+
+PROMPTS = {"v1": PROMPT, "v2": PROMPT_V2}
+
+
+def read_plan(
+    image: np.ndarray,
+    *,
+    variant: str | None = None,
+    model: str | None = None,
+    prompt: str | None = None,
+) -> VlmReading:
+    """Ask the VLM; never raises (errors end up in ``reading.error``).
+
+    ``variant``: ``native``, ``up2`` or ``tiles`` (full image + 2x2 tiles merged); default from
+    ``KELPOD_VLM_VARIANT``, else 2x for small scans. ``prompt``: ``v1``/``v2`` (default from
+    ``KELPOD_VLM_PROMPT``, else v1)."""
+    import os
+
     from . import client
 
-    v = variant or pick_variant(image)
+    v = variant or os.environ.get("KELPOD_VLM_VARIANT") or pick_variant(image)
+    pv = prompt or os.environ.get("KELPOD_VLM_PROMPT") or "v1"
+    base_v = pick_variant(image) if v == "tiles" else v
     try:
-        ans = client.ask(PROMPT, page_png(image, v), model=model or client.DEFAULT_MODEL)
+        ans = client.ask(PROMPTS[pv], page_png(image, base_v), model=model or client.DEFAULT_MODEL)
     except (client.BudgetExhausted, client.VlmUnavailable) as exc:
-        r = VlmReading(error=f"{type(exc).__name__}: {exc}", variant=v)
-        return r
+        return VlmReading(error=f"{type(exc).__name__}: {exc}", variant=v)
     r = parse_answer(ans.text)
     r.seconds, r.cached, r.variant = ans.seconds, ans.cached, v
+    if v == "tiles" and r.ok:
+        _merge_tiles(r, image, model or client.DEFAULT_MODEL)
     return r
+
+
+def tiles(image: np.ndarray, n: int = 2, overlap: float = 0.15):
+    """(x0, y0, x1, y1) pixel boxes of an n x n grid with overlap."""
+    h, w = image.shape[:2]
+    out = []
+    for j in range(n):
+        for i in range(n):
+            x0 = max(0, int(w * (i / n - overlap / 2)))
+            x1 = min(w, int(w * ((i + 1) / n + overlap / 2)))
+            y0 = max(0, int(h * (j / n - overlap / 2)))
+            y1 = min(h, int(h * ((j + 1) / n + overlap / 2)))
+            out.append((x0, y0, x1, y1))
+    return out
+
+
+def _merge_tiles(r: VlmReading, image: np.ndarray, model: str) -> None:
+    """Rooms and dimension values from 2x2 tiles (each sent at 2x) replace the full-image ones
+    when the tiles read more; positions are mapped back to the whole image."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from . import client
+
+    h, w = image.shape[:2]
+    boxes = tiles(image)
+
+    def one(b):
+        x0, y0, x1, y1 = b
+        crop = image[y0:y1, x0:x1]
+        return b, client.ask(TILE_PROMPT, page_png(crop, "up2"), model=model)
+
+    rooms: list[VlmRoom] = []
+    dims: list[VlmDim] = []
+    secs = 0.0
+    try:
+        with ThreadPoolExecutor(4) as ex:
+            results = list(ex.map(one, boxes))
+    except (client.BudgetExhausted, client.VlmUnavailable) as exc:
+        r.error = f"tiles failed: {exc}"
+        return
+    for (x0, y0, x1, y1), ans in results:
+        secs = max(secs, ans.seconds)
+        try:
+            d = extract_json(ans.text)
+        except Exception:  # noqa: BLE001
+            continue
+
+        def gmap(c, x0=x0, y0=y0, x1=x1, y1=y1):
+            return ((x0 + c[0] / 1000 * (x1 - x0)) / w * 1000,
+                    (y0 + c[1] / 1000 * (y1 - y0)) / h * 1000)  # fmt: skip
+
+        for rm in d.get("rooms") or []:
+            if not isinstance(rm, dict) or not str(rm.get("name") or "").strip():
+                continue
+            c = rm.get("center")
+            if not (isinstance(c, list) and len(c) == 2 and all(_num(v) is not None for v in c)):
+                continue
+            gc = gmap((_num(c[0]), _num(c[1])))
+            name = str(rm["name"]).strip()
+            area = _pos(rm.get("area_m2"))
+            dup = next(
+                (q for q in rooms if q.name.lower() == name.lower()
+                 and q.center and abs(q.center[0] - gc[0]) < 60 and abs(q.center[1] - gc[1]) < 60),
+                None,
+            )  # fmt: skip
+            if dup is not None:
+                dup.area_m2 = dup.area_m2 or area
+                continue
+            ext = bool(rm.get("exterior")) or any(x in name.lower() for x in EXTERIOR_WORDS)
+            rooms.append(VlmRoom(name, area, gc, ext))
+        for dm in d.get("dimensions") or []:
+            if not isinstance(dm, dict):
+                continue
+            v = _pos(dm.get("value_m"))
+            if v is None or v > 200:
+                continue
+            dims.append(VlmDim(v, str(dm.get("text") or ""), str(dm.get("orient") or "?"),
+                               "tile", 0))  # fmt: skip
+    r.seconds += secs
+    if len(rooms) > len(r.rooms):
+        r.rooms = rooms
+    r.dimensions = r.dimensions + dims  # union: used as a value set only

@@ -281,7 +281,7 @@ class PlanGraph(_Model):
     openings: list[Opening] = Field(default_factory=list)
     rooms: list[Room] = Field(default_factory=list)
     m_per_px: float
-    scale_source: Literal["dimensions", "plan_scale", "default", "ground_truth"]
+    scale_source: Literal["dimensions", "plan_scale", "default", "ground_truth", "vlm"]
     image_height_px: int
     """Needed to convert back to image space (see :func:`m_to_px`)."""
     report: ConsistencyReport | None = None
