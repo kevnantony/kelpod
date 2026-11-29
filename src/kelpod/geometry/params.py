@@ -16,6 +16,10 @@ class GeometryParams:
     """Walls within this angle of 0/90 degrees become axis-parallel."""
     snap_abs_m: float = 0.06
     """...or whose ends deviate across the wall by less than max(this, half the thickness)."""
+    opening_wall_tol_m: float = 0.3
+    """An opening belongs to the nearest parallel wall within max(0.6 x thickness, this). The
+    opening comes from pixels, the wall may have been moved by the dimension fit (a few cm to
+    2 dm on thin walls), so too small a value loses doors on correctly fitted plans."""
     snap_short_deg: float = 15.0
     short_piece_m: float = 1.0
     """Pieces shorter than this have noisy angles and snap to the axes within snap_short_deg."""
@@ -43,6 +47,12 @@ class GeometryParams:
     thickness_snap_rel: float = 0.10
     """Measured thickness snaps to the nearest standard one within max(2 cm, 10 %)."""
     min_thickness_m: float = 0.04
+
+    # door gaps in solid walls (see doorgap.py)
+    close_door_gaps: bool = True
+    door_gap_min_m: float = 0.55
+    door_gap_max_m: float = 1.30
+    door_gap_max_candidates: int = 80
 
     # junctions
     end_tol_min_m: float = 0.25
@@ -75,6 +85,8 @@ class GeometryParams:
     helps most is dropped (greedy leave-one-out)."""
     dim_max_reject_share: float = 0.34
     scale_inlier_rel: float = 0.03
+    scale_inlier_rel_loose: float = 0.12
+    """Looser agreement accepted for the scale if at least three dimension spans fit it."""
     prior_weight: float = 0.02
 
     # rooms and openings

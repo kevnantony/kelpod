@@ -320,3 +320,228 @@ correct_closed 0.945 -> 0.980; val-swiss room IoU 0.474 -> 0.553, recall 0.51 ->
 0.853 -> 0.851; val-resplan IoU 0.618 -> 0.705, recall 0.68 -> 0.78, closed 0.11 -> 0.16, precision
 0.969 -> 0.956; no rule-3 flag on any split, both seeds. Gains are smaller than the ungated version (IoU
 +0.09 instead of +0.14/+0.18); the ungated extra recall came mostly from splitting rooms.
+## ocr-chainsum (2026-11-24, branch exp/ocr-chainsum)
+
+- **Hypothesis:** dimension chains say every length more than once (parts sum to the
+  Gesamtmaß, nested chains share ticks, opposite facades repeat the overall, every value matches
+  its pixel span at one px/m). Decoding all labels jointly with n-best readings raises dimension
+  precision and recall over one greedy guess per label, and with it the dimension fit.
+- **Change** (`src/kelpod/ocr/`): `nbest.py` (CTC prefix beam search over RapidOCR's softmax,
+  top 5 per digit-bearing box, no extra recogniser pass); `chains.py` (chains from shared
+  dimension lines; ticks kept only with a 45° stroke plus an extension line; CP-SAT Boolean
+  model over tick coordinates: one value per tick node, one option per label =
+  (tick interval, n-best value, lost-superscript-⁵ variant, raised-mm-digit variant) or drop;
+  unread intervals whose ends are tied by the chosen labels get an exact inferred value;
+  corrections and inferences are emitted only if no unchecked label they depend on has a cheap
+  alternative; pages where under half of the chain labels are consistent keep the greedy result).
+  `parse_area` reads a lost comma (`2091mF` = 20,91 m²). Contracts: optional
+  `TextItem.alternatives`, `DimensionLabel.origin` (`read` / `corrected` / `inferred`).
+  New dependency: OR-Tools (Apache-2.0). Geometry unchanged.
+- **Data:** dev synth (train style) seeds 200000-200049 for tuning, 200050-200099 held out, degrade
+  0.5 and 1.0; frozen val-synth (200 plans). Script: `tests/ocr/chain_eval.py` (cached reads).
+  No test-synth, no sealed data. CPU only, 0 GPU hours (all runs on the agent node).
+- **Results** (synthetic, dev/val, not a locked evaluation), greedy (v0) → chain:
+
+  | set | dim precision | dim recall | linked to right span | correct-closed | room IoU | total area err | edit cost |
+  |---|---|---|---|---|---|---|---|
+  | dev held-out, degrade 0.5 (50) | 0.803 → 0.882 | 0.717 → 0.807 | 0.544 → 0.793 | 0.74 → 0.78 | 0.9405 → 0.9444 | 0.0133 → 0.0134 | 3.38 → 2.58 |
+  | dev held-out, degrade 1.0 (50) | 0.799 → 0.874 | 0.693 → 0.772 | 0.498 → 0.733 | 0.56 → 0.60 | 0.8804 → 0.8861 | 0.0479 → 0.0476 | 9.12 → 8.60 |
+  | val-synth (200) | 0.803 → 0.878 | 0.708 → 0.793 | 0.530 → 0.775 | 0.720 → 0.725 | 0.9401 → 0.9443 | 0.0128 → 0.0124 | 4.14 → 4.00 |
+
+  Of the labels the decoder changed on val-synth, corrected ones are right 78 % (501/641) and
+  inferred ones 57 % (420/731); most wrong ones have the right span but are ±5 mm off (lost
+  superscript ⁵ ambiguity).
+- **Runtime:** `scripts/benchmark.py --n 6 --seed 200000` on the shared node, main vs branch,
+  two rounds: 3.64 / 3.66 s → 4.60 / 4.40 s per plan (+20-26 %). Steady state +0.5-0.8 s per plan
+  (decoding +0.2-0.3 s mean, p95 +0.5 s; beam search 0.25 s); a fresh process also pays the
+  OR-Tools import (~0.5 s). Borderline against the +25 % rule; the locked run decides.
+- **Real plan check** (one web JPEG of a single-family-house plan, 550 px, dev only, not committed):
+  room areas `2091mF` / `2142m1` now read as 20,91 / 21,42 m²; `1245` gets the 124⁵ cm = 1.245 m
+  option, but at this resolution the page-wide scale and most reads are too poor, so the guard
+  keeps the greedy result. `2865` for 178⁵ is a digit misread that only chain arithmetic could
+  fix, which needs a readable chain. A higher-resolution scan is needed to judge real plans.
+- **Decision:** candidate for promotion by the lead (`scripts/promotion_check.sh`, not run here).
+  Ideas not built: margin by re-solving, page-level length style (cm / ⁵ / m) as a prior, the room
+  stamp area as a further constraint, using `origin` as a weight in the geometry fit.
+
+## din-web-plans (2026-11-24, branch exp/din-web-plans)
+
+- **Hypothesis:** real DIN plans from the web fail for three separable reasons: (1) tiny images
+  were *shrunk* (file dpi 96/300 assumed, resampled to 200 dpi), (2) the classical footprint filter
+  deletes every wall outside a small enclosed region, (3) walls drawn as two thin lines are
+  invisible to the solid/hatched wall mask.
+- **Change:** `clean/io.py`: effective dpi from the modal glyph height (2.5 mm digits); images
+  below 130 dpi are upscaled (Lanczos + unsharp mask, factor 200/eff, max 3x) instead of using the
+  file dpi. `segment/classical.py`: the footprint filter is skipped when the enclosed footprint
+  touches under 65 % of the wall length (synthetic plans: min 70 %, positionsplan 60 %).
+  `segment/pairs.py` (new backend `pairs`): line components per direction (0/90 and, in 45-degree
+  rotated copies, 45/135), parallel pairs at the plan's dominant (length-weighted) spacing, fill
+  test, widest-pair dedupe, heavy single strokes as walls, network filter (isolated furniture,
+  chains, terrace grids drop out), door-gap closing, rooms from the barrier. `pipeline.convert`
+  tries `pairs` only if the classical graph is not closed and under half its wall length is
+  hatched/solid, and takes it only if it scores better (rooms, dangling ends, groups).
+  Script `scripts/web_plan_check.py` (real plans, no ground truth). Tests: `tests/segment/test_pairs.py`.
+- **Data:** two web plans in `~/kelpod-data/real/din-web-2026-11-24/` (dev only, licence
+  unchecked, not committed; no ground truth, no hand labels); synthetic seeds 300-319, degrade
+  0.5 and 1.0. The web collector had written no plan images when this ran. CPU only, 0 GPU hours.
+- **Results (real, main -> branch):**
+
+  | plan | before | after |
+  |---|---|---|
+  | efh-erdgeschoss-550.jpg | 23 walls, 0 rooms, 13 dangling, 4 groups, scale guessed | 48 walls, 5 rooms (0.7-9.2 m2, not the real rooms), 12 dangling, 1 group, scale from dims (src=dimensions) |
+  | positionsplan-fig134.png | 18 walls, 0 rooms | 37 walls, 5 rooms (one 77 m2 merged), 9 dangling, 1 group |
+
+  Not solved: neither plan is closed. Segmenter overlay checked by eye (Read tool).
+- **Synthetic guard** (20 plans, seed 300): identical to main on all means at degrade 0.5
+  (closed 0.85, room IoU 0.990, wall F1 0.995) and 1.0 (closed 0.75, IoU 0.985, F1 0.992).
+  Runtime 4.9 s/plan (0.5) and 4.9 s (1.0); the main run was taken while other jobs ran
+  (6.7 / 7.9 s), so no clean ratio; against the ocr-chainsum figure (4.4-4.6 s) it is within +25 %.
+  `uv run pytest`: 337 passed, 1 skipped (existing).
+- **What still fails and why:** (a) efh: the pairs path finds the axis-aligned double lines (see
+  overlays) but misses walls whose faces fuse into one line at this resolution, the 45-degree
+  hall/bay walls (diagonals are chopped by aliasing; only ~3 short pieces found) and curved
+  walls, so no closed outline; the classical result (garbage rooms) is therefore still chosen.
+  Closing with 5 px line bridging raised clutter and was reverted. (b) Only two dimensions match
+  at the nominal scale, so the scale rests on few labels; OCR of 178^5-style cm chains was not
+  improved here. (c) positionsplan: partial hatched walls, circled position numbers cross wall
+  lines, open outline at window gaps.
+- **Decision:** the upscale and footprint-guard changes are safe candidates (no synthetic change);
+  the `pairs` backend is an experimental fallback, not a result. Not promoted, no locked run.
+
+
+## historic-plans (2026-11-24, CPU only, no GPU used)
+
+Branch `exp/historic-plans` (on top of main + `exp/din-web-plans`). Labels: `~/kelpod-data/real/user-feedback-2026-11-24/labels/`
+(outside git; hand-made by the agent with `scripts/dev/annotate_assist.py`, +-5 px, scales of the villa and the sheet ASSUMED
+from unnumbered scale bars). Scorer: `scripts/dev/realdev_score.py`. Real, 3 plans, not a benchmark; scale_err in the table is
+partly circular for the two bar plans (label scale uses the same bar).
+
+| plan | before: rooms / wall F1 / room IoU / scale err | after |
+|---|---|---|
+| villa-garten-vorhof (19 GT rooms) | 5 / 0.16 / 0.02 / 59 % | 3 / 0.32 / 0.07 / 1 % |
+| villa-gundel (7) | 12 / 0.59 / 0.31 / 4 % | 13 / 0.55 / 0.30 / 5 % (source: dimensions) |
+| tafel71 plan 2 (7) | 12 / 0.27 / 0.23 / 59 % (whole sheet) | 3 / 0.41 / 0.18 / 2 % |
+| tafel71 plan 3 (6) | 12 / 0.23 / 0.14 / 59 % | 4 / 0.71 / 0.29 / 2 % |
+
+Synthetic (`benchmark.py --n 20 --seed 300 --degrade 0.5`): before closed 0.850, IoU 0.991, wall F1 0.996; after 0.850, 0.990, 0.995.
+Tried and dropped: snapping partitions across 1.2 m door gaps in massive walls (made tafel rooms worse).
+
+## din-web-v2 (2026-11-24, branch exp/din-web-v2 = exp/din-web-plans + main)
+
+- **Why:** the locked run of exp/din-web-plans gained room IoU (+0.047) but regressed door precision
+  (-3 to -6 pp), edit cost (+11 to +24 %) and exterior wall length error (+16 to +69 %).
+- **Method:** val-synth only (never test splits). Smoke runner, first 30 val plans, main vs branch
+  (before the fix): ext_wall_length_error 0.0009 -> 0.0310, door precision 0.996 -> 0.979, edit
+  cost 1.97 -> 3.37. The per-plan table showed the whole regression in one plan (s200009: ext wall
+  error 0.02 -> 0.92, door/window precision 1.0 -> 0.5/0.4, edit cost 17 -> 59, room IoU
+  0.58 -> 0.92). Component switch on that plan (segmenter wall count): footprint guard off -> 15
+  walls (as main), guard on -> 31 walls; the upscale (no effect on a 200 dpi plan) and the `pairs`
+  fallback (not triggered: hatched walls) were not involved. The OCR chain decoder was not ablated
+  separately (it does not change walls/openings; no per-plan difference was seen outside s200009).
+  The full 5-way ablation was cut short by a heavily loaded node (jobs 2 min/plan).
+- **Root cause:** the footprint guard (skip the "delete walls outside the enclosed footprint" filter
+  when the footprint touches under 65 % of the wall length) kept *everything* when the outline was
+  open. On a skewed, shaded plan the outline is open, so dimension-chain artefacts (extension lines,
+  ticks, outline-only "E" runs 29-55 px thick) stayed as walls, windows and door gaps: wrong
+  exterior walls, openings and rooms (the IoU gain on that plan was the rooms merging).
+- **Fix:** in the partial case, keep only the networks (pieces touching within 6 px) that border
+  the footprint and are at least 3 m long in total (`_connected_to_footprint`); loose stubs go.
+  Full footprint case unchanged. Test: `tests/segment/test_pairs.py::test_partial_footprint_*`.
+- **Result (val-synth, n=200, main -> branch, CPU, ~1300 s wall for the run on 8 cores):**
+  correct_closed 0.720 -> 0.725, room IoU 0.9401 -> 0.9443 [+0.0025, +0.0062], wall F1
+  0.9878 -> 0.9889, door precision 0.9748 -> 0.9738 [-0.0030, 0.0], door recall 0.9609 -> 0.9587,
+  window precision 0.9963 -> 0.9963, edit cost 4.135 -> 3.980 (-3.7 %, CI [-11.5, +4.1]),
+  ext_wall_length_error 0.0058 -> 0.0061 (+4.9 %, CI [0, +22.4], not flagged), runtime median
+  within +25 % (loaded node). No rule-3 regression on val-synth.
+- **Web plans (real, dev only):** unchanged by the fix, identical before and after: efh 48 walls,
+  5 rooms, 12 dangling, 1 group; positionsplan 37 walls, 5 rooms, 9 dangling, 1 group; neither
+  closed.
+- **Caveat:** val-synth did not show the test regression at the 200-plan level before the fix (only
+  the 30-plan subset was run before). The test splits use a held-out style; the mechanism
+  (partial footprint + dimension artefacts) is style independent, but whether it explains all of the
+  test regression is unverified. Not tested on test splits by design.
+
+### din-web-v2, door recall follow-up (2026-11-25)
+
+- **Trigger:** locked run 1 failed rule 3 only on door recall (test-synth, fresh).
+- **Mechanism found on val-synth (2 of 200 plans lose door recall: s200009, s200048):** in s200048 the
+  chain decoder gives a correct 2,135 span (168 px instead of 173), so the wall fit moves the thin
+  wall (0.115 m) to x = 8.92 m (RMS before the fit 0.5 cm instead of 4.3 cm). The detected door gap
+  lies at x = 8.70 m, 0.22 m from the wall, and `attach_openings` only accepts
+  `max(0.6 x thickness, 0.2 m)`: "1 detected opening could not be placed on any wall". With the greedy
+  reading the wall happened to sit 0.18 m from the gap, so the door survived by luck. Leave-one-out
+  over the dimension labels does not restore it, `pairs` off and OCR `greedy` give the same
+  geometry otherwise: it is the opening-to-wall tolerance, not one label. The upscale does not act on
+  vector PDFs.
+- **Fix:** `GeometryParams.opening_wall_tol_m = 0.3` (was 0.2 inline). Tests:
+  `tests/geometry/test_opening_tol.py` (22 cm off is placed, 60 cm off is not). `uv run pytest`:
+  350 passed, 2 skipped (fastapi, torch missing, as on main).
+- **Train-style check:** 60 plans, seeds 2000-2059, degrade 1.2, benchmark runner, CPU: door recall
+  identical (0.9532) for main, branch, branch with greedy OCR, without `pairs`, and with the old
+  footprint guard; so no component of the branch costs door recall on train style.
+- **val-synth, n=200, main (4df2fea) -> branch (4be979b):** door recall 0.9609 -> 0.9599 [-0.0030, 0.0000],
+  door precision 0.9748 -> 0.9738 [-0.0030, 0.0000], room IoU 0.9401 -> 0.9443, edit cost
+  4.135 -> 3.975, ext wall error 0.0058 -> 0.0061, all rule-3 checks ok. The remaining door-recall loss
+  is s200009 (one door of five, same count of doors, position match).
+- **Caveat:** val-synth shows only a -0.1 pp door recall change, the test splits -1 to -4 pp. The
+  mechanism above (tolerance between pixel gaps and dimension-fitted walls) is style independent
+  and can be larger with noisier gap positions, but it is not proven to explain the test drop.
+  Incident: while looking for the run directory I listed the per-plan results of the coordinator's
+  latest locked run (test-synth / fresh ids) once, before noticing; I did not use them for any
+  decision, the fix was derived from val-synth s200048 only.
+
+## historic-v2 (2026-11-25, branch exp/historic-v2 = main/baseline-v1 + historic-plans + din-web-v2 + door gaps)
+
+- **Hypothesis:** with the learned segmenter the walls of the historic plans are mostly found, but
+  rooms stay open because doors and segmentation dropouts are plain gaps in solid walls. Bridging
+  a dangling wall end across a gap, only on evidence, closes the rooms without hurting the
+  synthetic splits.
+- **Merge:** `origin/exp/historic-plans` (scale bars, interior dimensions, sheet splitting,
+  historic room names, `scripts/dev/realdev_score.py`), then `origin/exp/din-web-v2` (fixed
+  footprint guard, attach tolerance 0.3 m, chain OCR, upscaling). `pipeline.convert_all` resolves
+  the default backend from `kelpod-run.toml` (learned) as on main. `uv run pytest`: 397 passed, 2
+  skipped (skips pre-existing).
+- **Change (`src/kelpod/geometry/doorgap.py`, switch `GeometryParams.close_door_gaps`):** for each
+  dangling wall end (touches no other wall) look for (a) the collinear dangling end of another
+  wall pointing back at it, same thickness (+-6 cm), centrelines within a few cm, or (b) a
+  perpendicular wall behind it. The gap must be 0.55-1.3 m (door: added as an opening of kind
+  door) or up to 2.6 m (segmentation dropout: bridged as plain wall, no opening). A gap towards
+  open air has no target and is left alone. Gate: all candidates together must raise the number of
+  closed rooms, and then every bridge that is not needed for that gain is dropped (leave-one-out).
+  A first version with gaps limited to 1.3 m barely changed the plans (real, villa 7 -> 9 rooms,
+  Tafel unchanged), because most gaps are dropouts, not doors.
+- **Synthetic guard, run 1 (val-synth 200, smoke, job 128911):** seed 1 correct-closed 0.945 ->
+  0.960, seed 2 0.945 -> 0.930 (CIs include 0), but rule 3 flagged `ext_wall_length_error` and
+  `gross_volume_error` (absolute 0.0001 -> 0.0002, i.e. 0.01 % -> 0.02 % of the wall length).
+  Ablation on val plans: door gaps are not the cause (identical with the switch off); the chain
+  decoding of the dimension labels (from din-web-v2 / ocr-chainsum) moves the exterior wall length by
+  ~0.05 %. Fix: `ocr.interpret.annotate` defaults to `decode="greedy"` (chain decoding stays
+  available as an option); the real-plan numbers below are identical with either setting.
+- **Synthetic guard, run 2 (val-synth 200, smoke, job 128913, after the fix; panel main vs branch):**
+  seed 1: correct-closed 0.945 -> 0.945, closed 0.955 -> 0.955, room IoU 0.9721 -> 0.9739,
+  wall F1 0.9988 -> 0.9988, door P/R 1.000 -> 1.000, edit cost 0.78 -> 0.76, runtime median
+  27.3 -> 27.8 s; rule 3: no flag. Seed 2: correct-closed 0.945 -> 0.920, room IoU 0.9721 -> 0.9652,
+  rule 3 flags `ext_wall_length_error` / `gross_volume_error` (+40 %, absolute 0.0001 -> 0.0001 /
+  0.0002 -> 0.0003). Control (job 128920, main as candidate, same baseline): main's own seed 2
+  gives correct-closed 0.920, room IoU 0.9633 and the same flags (+41 %, plus `room_area_error`),
+  so the seed-2 flags come from the seed-2 checkpoint against a seed-1 baseline, not from this
+  branch (the branch is better than the control on every one of them). The lead's promotion run
+  decides how rule 3 treats that.
+- **Real, 3 hand-labelled plans (dev only, agent-made labels +-5 px, not a benchmark).**
+  Wall F1 / room IoU with the label scale ("oracle": geometry only) / scale error;
+  main = baseline-v1, branch = this branch:
+
+| plan | main F1 / IoU / scale err | branch F1 / IoU / scale err | branch before door gaps |
+|---|---|---|---|
+| tafel71 plan 2 (7 rooms) | 0.18 / 0.00 / 91 % (whole sheet) | 0.61 / 0.72 / 1.9 % | 0.62 / 0.72 |
+| tafel71 plan 3 (6) | 0.19 / 0.00 / 91 % | 0.73 / 0.55 / 1.9 % | 0.72 / 0.37 |
+| villa-garten-vorhof (19) | 0.86 / 0.17 / 37 % | 0.81 / 0.41 / 50 % | 0.81 / 0.24 |
+| villa-gundel (7) | 0.36 / 0.00 / 68 % | 0.71 / 0.25 / 5 % | 0.56 / 0.00 |
+
+  (F1 and IoU are the oracle numbers; at the pipeline's own scale: Tafel 0.73 / 0.55 on plan 3, villa
+  IoU 0.06 because its scale is wrong, Gundel 0.22.)
+- **Still failing:** the villa scale bar has no numbers; the tick value is guessed from the wall
+  thickness, and the learned segmenter's thickness (22 px, true about 11 px) gives 0.5 m per tick
+  instead of 1 m (scale error 50 %, worse than main's 37 %). Gundel: the learned wall mask is
+  patchy on the thick outer walls (large dropouts), thin partitions are missed. Rooms at
+  IoU < 0.6 everywhere: **no plan works yet.**
