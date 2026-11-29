@@ -9,32 +9,24 @@ See [KELPOD_CONTEXT.md](KELPOD_CONTEXT.md) for the product and
 <!-- status:start (kept current by the lead agent; see CLAUDE.md) -->
 ## Status
 
-_Last updated: 2026-11-25 17:35 CET. **Kelpod is PAUSED by Kevin (25 Nov) to free the agent and
-GPUs for another project.** Resume: `scripts/cockroach.sh start`. Numbers are synthetic unless
-marked "real"._
+_Last updated: 2026-11-29 02:10 CET. Kelpod work resumed after the pause (25-28 Nov). Numbers are
+synthetic unless marked "real"._
 
 **Done**
 - `main` = **`baseline-v1`**: the learned segmenter is the default. On the held-out synthetic test
-  splits, plans that come out closed and correct went from 30 % to 60 % (worse of 2 seeds); expert
-  edits per plan dropped by 62-72 %.
-- Evaluation:
-  - out-of-distribution test sets (Swiss Dwellings, ResPlan, CubiCasa5k) frozen and used for
-    promotion;
-  - each training seed is compared with the same baseline seed;
-  - learned checkpoints are checked by hash.
+  splits, plans that come out closed and correct went from 30 % to 60 % (worse of 2 seeds).
+- `exp/learned-v2` (segmenter retrained on wider drawing styles, 2 seeds, 6.5 GPU-h), dev proxies
+  (synthetic):
+  - hard proxy, plans closed and correct: 87-89 % -> 95-97 %;
+  - edits per plan: -40 %.
 - Historic plans (`exp/historic-v2`, unmerged), real, agent-made labels, room IoU: Tafel 71
-  0.00 -> 0.72 / 0.55, Gundel 0.00 -> 0.25, villa 0.17 -> 0.41. None of the 3 is fully right yet.
+  0.00 -> 0.72 / 0.55, Gundel 0.00 -> 0.25, villa 0.17 -> 0.41.
 
 **Doing now**
-- Nothing (paused).
-- In flight at the pause: `exp/learned-v2`, the learned segmenter retrained on wider drawing styles
-  (2 seeds, 6.5 GPU-h). No evaluation numbers yet.
-  - Slurm jobs 129106 (validation comparison) and 129107 (dev proxies) were left queued; their
-    results land in `~/kelpod-wt/learned-v2/training/logs/`.
+- Locked promotion run for `exp/learned-v2` (Slurm job 130694, ~5-6 h).
 
-**Next (on resume)**
-- Read the learned-v2 results. If they are better, run the locked promotion gate (~4.5 h).
-- Answer the questions below. They decide what can be merged next.
+**Next**
+- Promote learned-v2 if it passes; otherwise log why.
 
 **Questions for you**
 - **How should real-plan improvements be promoted?** `exp/historic-v2` clearly helps your real

@@ -2,6 +2,18 @@
 
 Hypothesis, change, data, GPU hours (with justification), results, decision. Append only.
 
+## learned-v2 results (2026-11-29, branch exp/learned-v2 @ b78b5e6)
+
+- **Dev proxies (synthetic; baseline-v1 s1/s2 -> learned-v2 s1/s2), job 129107:** hard proxy end to
+  end correct-closed 0.89/0.87 -> 0.97/0.95, edit cost 1.41/1.54 -> 0.80/0.94, room IoU
+  0.951/0.948 -> 0.974/0.967; mask mean IoU (wall/window/door) 0.941-0.943 -> 0.952-0.954 on both
+  proxies; room-count match 0.955-0.985 -> 0.99-1.0.
+- **Val smoke (job 129106): no numbers.** The splits were passed comma-joined (`--splits
+  a,b,c`); the script expects space-separated names and skipped them as unknown. ~16 CPU-h wasted.
+- **Locked gate:** Slurm 130694 (16 CPUs / 48 GB, <= 10 h; expected ~4.5-6 h: test-synth 300 +
+  test-ood 500 + fresh 200, 2 paired seeds each side). Justification: the dev proxies show a clear
+  gain for both seeds; same architecture and inference path, so runtime should be unchanged.
+
 ## ocr-fast (2026-11-25, branch exp/ocr-fast, negative result, closed)
 
 - **Hypothesis:** OCR (~85 % of per-plan runtime on 1 core) can be made >= 40 % faster without
