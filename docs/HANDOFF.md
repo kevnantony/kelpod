@@ -12,6 +12,17 @@ separate small agent job: Slurm `kelpod-vlm` (job 130740, 2 CPUs, 8 GB, no GPU; 
 `.vlm-done` / `VLM_REPORT.md` appear on `exp/vlm-reader`, review the result like any experiment
 and decide about promotion under the protocol.
 
+**Speed (Kevin, 2026-11-29 15:05 CET): results faster, cluster use is fine when logged.**
+- KISSKI: on 2026-11-29 only, experiment D may use the full API limits (10 per 10 s, 400 per
+  hour, rest of 800 per day); from 2026-11-30 back to the 200-per-day budget in section D. Job
+  130740 was restarted as 130741 with that budget.
+- Locked runs take 4-5 h on one node while other pascal nodes idle. Next time a gate is needed,
+  first split the locked evaluation into one Slurm job per split and seed (job array, all nodes
+  that are free), then merge the tables; same plans, same code, same numbers, just in parallel.
+  That is an eval change: do it on an `eval/*` branch, show identical numbers to a serial run on
+  one small split, then merge it like the other eval fixes. Do not touch a gate that is running.
+- Validation runs (2.4 h each today): same idea, one job per split.
+
 ## Pause 2026-11-25 to 2026-11-28 (resumed 2026-11-29)
 
 Resumed on 29 Nov: learned-v2 locked run FAIL (see EXPERIMENTS); eval fixes merged (gate budget
