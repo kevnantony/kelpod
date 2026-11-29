@@ -5,7 +5,7 @@ A change is merged into `main` (**promoted**) only if it passes this protocol. E
 designed so that it is easier to improve the real pipeline than to improve the score without
 improving the pipeline.
 
-This file, `scripts/promotion_check.sh`, `scripts/benchmark.py`, `src/kelpod/evaluation/` and
+This file, `scripts/promotion_check.sh`, `scripts/locked_eval_slurm.sh`, `scripts/benchmark.py`, `src/kelpod/evaluation/` and
 `eval/` are **protected**. See §6.
 
 ## 1. Branch workflow
@@ -130,7 +130,8 @@ version.
 `scripts/promotion_check.sh` fails the candidate if:
 
 - it changes any **protected path** (`src/kelpod/evaluation/`, `scripts/benchmark.py`,
-  `scripts/promotion_check.sh`, `scripts/locked_eval.py`, `docs/EVAL_PROTOCOL.md`, `eval/`)
+  `scripts/promotion_check.sh`, `scripts/locked_eval.py`, `scripts/locked_eval_slurm.sh`,
+  `docs/EVAL_PROTOCOL.md`, `eval/`)
   compared with `main`. Evaluation
   changes go on `eval/*` branches with no model change. They must report both the old and new metric
   on the current baseline, and they are merged on their own, never in the same step as a model that
@@ -140,6 +141,11 @@ version.
 - tests are removed, or `skip`/`xfail` markers are added.
 - a frozen split's files do not match their manifest hashes.
 - a training manifest overlaps a test split.
+
+The locked evaluation may run in parallel (`promotion_check.sh --slurm`: plan, one Slurm shard per
+chunk of plans with candidate and baseline of a plan on the same node, then a merge). This is an
+execution detail, not a rule change: same plans, same runner, same statistics; the merge refuses
+unless every (plan, side) result exists exactly once, counts the budget once and logs the shard job ids.
 
 During locked runs, the benchmark copies **only the input file** (`plan.pdf`) into an empty temporary
 directory and runs the pipeline there, so ground truth cannot be read. How each worktree's
