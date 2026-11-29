@@ -114,8 +114,11 @@ JSON: on the structural plan (Fig. 134) overall width and depth exact (10.50 x 1
 areas, 13 s. The reasoning models (Qwen 3.5/3.6/3.8, Mistral Large 4, GLM 5.3) spent the
 2500-token budget thinking and returned nothing; a rerun with a larger budget was in flight. L3S
 LLMHub answered 503 / timed out that day. One probe on two plans is a smoke test, not a ranking.
-- Key: `KISSKI_API_KEY` in the environment on pascal, set by the user (a key for Kelpod only, not
-  the one the DAISEC chatbot uses). If it is missing, ask; never borrow other keys.
+- Key: `source ~/.config/kelpod/kisski.env` (sets `KISSKI_API_KEY`; file mode 600, never print,
+  log or commit it). The user chose to share it with their DAISEC chatbot (production), which
+  needs the same daily quota. So Kelpod's budget is **at most 200 requests per day**: count your
+  calls, read `x-ratelimit-remaining-requests-day` on every response and stop for the day when it
+  drops below 400 or on any 429. Never use other keys.
 - Limits per key: 10 requests / 10 s, 400 / hour, 800 / day. Cache every answer on disk keyed by
   (model, prompt hash, image hash) so reruns cost nothing; respect `retry-after` on 429.
 - Use `temperature` 0, send the plan at its native resolution (also try a 2x upscale and tiles for
