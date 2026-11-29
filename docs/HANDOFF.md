@@ -13,9 +13,8 @@ separate small agent job: Slurm `kelpod-vlm` (job 130740, 2 CPUs, 8 GB, no GPU; 
 and decide about promotion under the protocol.
 
 **Speed (Kevin, 2026-11-29 15:05 CET): results faster, cluster use is fine when logged.**
-- KISSKI: on 2026-11-29 only, experiment D may use the full API limits (10 per 10 s, 400 per
-  hour, rest of 800 per day); from 2026-11-30 back to the 200-per-day budget in section D. Job
-  130740 was restarted as 130741 with that budget.
+- KISSKI: Kelpod has its own key now; experiment D uses the full limits (job 130742, restarted
+  after a quoting bug killed 130741 at once).
 - Locked runs take 4-5 h on one node while other pascal nodes idle. Next time a gate is needed,
   first split the locked evaluation into one Slurm job per split and seed (job array, all nodes
   that are free), then merge the tables; same plans, same code, same numbers, just in parallel.
@@ -140,10 +139,8 @@ areas, 13 s. The reasoning models (Qwen 3.5/3.6/3.8, Mistral Large 4, GLM 5.3) s
 2500-token budget thinking and returned nothing; a rerun with a larger budget was in flight. L3S
 LLMHub answered 503 / timed out that day. One probe on two plans is a smoke test, not a ranking.
 - Key: `source ~/.config/kelpod/kisski.env` (sets `KISSKI_API_KEY`; file mode 600, never print,
-  log or commit it). The user chose to share it with their DAISEC chatbot (production), which
-  needs the same daily quota. So Kelpod's budget is **at most 200 requests per day**: count your
-  calls, read `x-ratelimit-remaining-requests-day` on every response and stop for the day when it
-  drops below 400 or on any 429. Never use other keys.
+  log or commit it). Since 2026-11-29 15:20 CET this is a key for Kelpod alone (no longer the
+  DAISEC chatbot's), so experiment D may use the full KISSKI limits every day. Never use other keys.
 - Limits per key: 10 requests / 10 s, 400 / hour, 800 / day. Cache every answer on disk keyed by
   (model, prompt hash, image hash) so reruns cost nothing; respect `retry-after` on 429.
 - Use `temperature` 0, send the plan at its native resolution (also try a 2x upscale and tiles for
