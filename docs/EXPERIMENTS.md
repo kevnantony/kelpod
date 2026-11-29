@@ -59,6 +59,7 @@ Hypothesis, change, data, GPU hours (with justification), results, decision. App
     | ablation: no dimension filter (130776) | 199 | 0.945 -> 0.980 (7/0) | 0.784 -> 0.538 | 0.972 -> 0.980 |
     | ablation: dimension filter + search only (130778) | 200 | 0.945 -> 0.980 (7/0) | 0.780 -> 0.535 | 0.972 -> 0.980 |
     | ablation: search only, OCR stamps (130773) | 198 | 0.944 -> 0.980 (7/0) | 0.788 -> 0.540 | 0.972 -> 0.980 |
+    | ablation: search only, OCR stamps, rerun with both sides in one job (130782) | 200 | 0.945 -> 0.980 (7/0) | 0.780 -> 0.535 | 0.972 -> 0.980 |
 
   - Real DIN web plans (both sides, seed 1 and seed 2):
     - efh: 0 rooms both sides with seed 1. With seed 2: main 1 unnamed room, footprint
@@ -82,7 +83,7 @@ Hypothesis, change, data, GPU hours (with justification), results, decision. App
   - 130752-57: cancelled before they started (worker count / missing results).
   - 130759-61: ablations invalid (`sbatch --export` split the comma list, so `KELPOD_VLM_PARTS`
     held only its first item); about 18 CPU-h wasted, results moved to `runs/vlm/invalid/`.
-  - Valid jobs: 130758, 130773, 130774, 130776-78, 130780-82. In total about 90 CPU-h allocated,
+  - Valid jobs: 130758, 130773, 130774, 130776-78, 130780-82. In total about 100 CPU-h allocated,
     about 85 pipeline CPU-h used.
 - **API use:** 289 own requests on 2026-11-29 (cap 800/day, 400/hour), 0 x 429. Every answer is
   cached in `~/kelpod-runs/vlm-reader/cache` (outside the repo; DIN plan licences are unchecked).
