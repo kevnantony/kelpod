@@ -271,3 +271,40 @@ Hypothesis, change, data, GPU hours (with justification), results, decision. App
 - **Decision:** keep scale 0.65. Next: val-synth 200 plans for both seeds at 0.65 before the lead's
   locked run. A lighter encoder (ResNet-18) was not trained; it is the fallback if the real
   locked-run runtime exceeds +25 %.
+
+## ood-geometry (exp/ood-geometry): close dangling wall ends
+
+Why: on val-swiss / val-resplan wall F1 is 0.88 / 0.96 but closed 0.00 / 0.11 and room recall 0.51 / 0.68.
+Diagnosis on 20 val-resplan plans (dangling wall ends of the baseline, 56 ends in 18 not-closed plans):
+24 walls end free in open space 1-3 m from the next wall (partition stops where a door/opening was cut or
+the plan is open-plan), 22 stop 8-30 cm short of the wall they should meet (T not closed), 9 short
+free stubs (0.8-0.9 m). Open rooms are the main cause of low room recall: a room only exists when its
+wall ring is closed. The GT itself is not always closed (resplan_1005: a 4 m partition with a free end;
+Swiss floors: 40-100 free ends per floor), so `closed` on val-swiss stays near 0 by construction.
+Fix (`geometry/graph.py: close_free_ends`, params `close_node_m` 0.40, `close_ray_m` 3.0): every dangling
+end joins the nearest wall or wall end within 0.40 m, else is extended along its own direction to the
+first wall within 3.0 m. Applied after spur/loose-piece clean-up, before rooms. Tests:
+`tests/geometry/test_close_ends.py`.
+Cost: it adds wall length that the GT does not have where a partition really ends freely: wall precision
+-2.4 / -1.6 points and room precision -4.4 / -4.3 points on val-swiss / val-resplan (rule 3 would flag this).
+Measured (val smoke, 2 seeds, main -> branch, seed 0): see the report of job 130726 (CPU, 32 cores, 2.2 h,
+2000 runs). val-swiss room IoU 0.474 -> 0.651, recall 0.51 -> 0.70, closed 0 -> 0.06; val-resplan IoU 0.618
+-> 0.758, recall 0.68 -> 0.83, closed 0.11 -> 0.45; val-synth correct_closed 0.945 -> 0.990;
+correct_closed on swiss/resplan/cubicasa stays 0.00. Runtime unchanged (median +-2 %).
+Not done (ideas): drop free stubs shorter than 1 m; ray limit by room size; non-axis walls; why swiss
+`correct_closed` needs every room IoU >= 0.85.
+
+### ood-geometry v2: gated closures (replaces the ungated version above)
+
+The ungated version failed rule 3 (room precision -4, wall precision -2 points). Two causes found on 24 dev
+plans: (1) joins to the nearest point of a *parallel* neighbouring wall bent walls sideways (wall F1 0.971 ->
+0.959 with snaps alone); now a join must lie within ~17 degrees of the wall's own direction (lateral offset
+<= max(5 cm, 0.3 x distance)). (2) long extensions that do not close a ring: a closure longer than 0.40 m is
+kept only if leaving it out lowers the enclosed room area by more than 0.5 m2 (leave-one-out, longest
+first; splitting a closed room does not count). Gaps up to 0.40 m are always joined. Design after the
+evidence gate of exp/historic-v2 `doorgap.py` (read, not merged).
+Measured: job 130732 (CPU, 32 cores, 2.2 h, 2000 runs), val smoke, seed 0, main -> branch: val-synth
+correct_closed 0.945 -> 0.980; val-swiss room IoU 0.474 -> 0.553, recall 0.51 -> 0.60, room precision
+0.853 -> 0.851; val-resplan IoU 0.618 -> 0.705, recall 0.68 -> 0.78, closed 0.11 -> 0.16, precision
+0.969 -> 0.956; no rule-3 flag on any split, both seeds. Gains are smaller than the ungated version (IoU
++0.09 instead of +0.14/+0.18); the ungated extra recall came mostly from splitting rooms.
