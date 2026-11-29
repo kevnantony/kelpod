@@ -3,6 +3,37 @@
 Read `KELPOD_CONTEXT.md`, `CLAUDE.md` and `docs/ARCHITECTURE.md` first. Work on branch
 `claude/kelpod-mvp-fa1abc`; commit and push about once an hour; `main` only by promotion (`docs/EVAL_PROTOCOL.md`).
 
+## PAUSED by Kevin on 2026-11-25 (~17:30 CET)
+
+Kelpod is paused to free the agent and the GPUs for another project. The stop flag `.agent-stop`
+is set and the cron watchdog is removed **on purpose**. Resume with `scripts/cockroach.sh start`.
+
+**In flight at the pause (nothing else running):**
+- `exp/learned-v2` (worktree ~/kelpod-wt/learned-v2, branch pushed @ 812b16d): U-Net retrained
+  with wider train-only style randomisation, 2 seeds, 6.5 GPU-h; ONNX exported
+  (~/kelpod-models/kelpod-seg/v2-s1, v2-s2), kelpod-run.toml updated. **No evaluation numbers yet.**
+  Two CPU Slurm jobs were left queued/running (results will land in the worktree):
+  - 129106 `lv2-smoke` (16 CPUs): locked_eval smoke, learned-v2 vs main (paired seeds) on
+    val-synth + val-swiss + val-resplan + val-cubicasa. Log:
+    `~/kelpod-wt/learned-v2/training/logs/lv2-smoke-129106.out`; tables under
+    `~/kelpod-runs/locked/` (newest `*exp-learned-v2*` directory); it appends a line to that
+    worktree's `eval/TEST_LOG.md` — do NOT commit that on the branch, move it to main's log.
+  - 129107 `lv2-dev`: both seeds on the dev proxy (mask) and the hard proxy (mask + end to end).
+    Log: `~/kelpod-wt/learned-v2/training/logs/lv2-dev-129107.out`; JSON under
+    `~/kelpod-wt/learned-v2/training/runs/`. Baseline-v1 for comparison: proxy mask mean IoU
+    0.942/0.943, hard proxy mask 0.941/0.943, hard end-to-end correct-closed 0.89/0.87.
+
+**Next steps on resume:**
+1. Read the two job outputs; log learned-v2 val numbers in docs/EXPERIMENTS.md.
+2. If clearly better than baseline-v1 on val, run the locked gate as a Slurm job with `-c 16`
+   (~4.5 h; primary split is now test-ood pooled + fresh).
+3. Waiting on the founders (README "Questions"): how real-plan gains are promoted
+   (`exp/historic-v2` is ready: Tafel 71 room IoU 0.00 -> 0.72 / 0.55, Gundel 0.00 -> 0.25, villa
+   0.17 -> 0.41, real, agent labels); retiring the held-out poché/cross-hatch test style; publishing
+   the model weights (CubiCasa5k CC BY-NC); the +25 % runtime rule; Streamlit deploy from main.
+4. Leftover detached worktrees to remove: ~/kelpod-wt/base-main, learned-v2-base, snap-bcd01f1
+   (and prune stale /tmp worktree entries with `git worktree prune`).
+
 ## Definition of done
 
 The pipeline runs end to end on at least 3 synthetic sample plans, writes IFC files that IfcOpenShell
@@ -55,6 +86,50 @@ rate limits, robots.txt, a manifest with source, licence and URL per image, sha2
 a cheap "is this a plan" filter. Run it as a small Slurm job (1 CPU) into `~/kelpod-data/web/`
 (never into the repo), then use the plans that pass as a real dev set for task A (no ground truth:
 report closure and visual checks; hand-label a few if useful).
+
+### D. Experiment: a vision-language model reads the plan (user, 2026-11-28; queued, run after resume)
+
+Idea from the user: use AI to *interpret* the plan instead of only training segmenters. (Driving a 3D
+tool such as Blender MCP was considered and rejected: 3D extrusion and IFC export are already
+deterministic and fast; the failures are in reading the 2D plan.) Unbuilt idea, to be measured.
+
+Hypothesis: a vision-language model (VLM) is good at the *semantics* that break on real plans
+(room stamps vs. dimensions, `178⁵` and `20,91 m²` in context, scale bars, several plans per sheet,
+"Garten"/"Vorhof"/"Altan" are not rooms, which dimension belongs to which wall) but bad at exact
+pixel positions. So use it as the reader, not the geometer:
+1. VLM -> structured JSON per plan: plans on the sheet (bboxes), scale (bar or dimensions), rooms
+   (name, stamped area, rough position), room adjacency, every dimension (value, unit, the walls or
+   axes it spans), exterior spaces to exclude.
+2. CV (classical / learned segmenter) gives precise line geometry as today.
+3. The geometry step fits the CV walls to the VLM's dimensions and room list (scale, closure,
+   room count and names as constraints), then IFC as today.
+4. Optional: VLM checks an overlay of the result on the input and lists errors for one more pass.
+
+Model (user's choice, 2026-11-29): **Gemma 4 31B** (`gemma-4-31b-it`) via the KISSKI / GWDG
+Chat AI API (`https://chat-ai.academiccloud.de/v1`, OpenAI-compatible, image input). Why: in a
+quick probe on 2026-11-29 (2 public plans, one call each, prompt asks for dimension chains and room
+stamps as JSON) it was the only one of 9 models (KISSKI and L3S LLMHub) that returned complete
+JSON: on the structural plan (Fig. 134) overall width and depth exact (10.50 x 14.70 m), top chain
+2/5 (missed one 0.24 wall); on the DIN web plan (efh-erdgeschoss-550) all 11 room stamps with
+areas, 13 s. The reasoning models (Qwen 3.5/3.6/3.8, Mistral Large 4, GLM 5.3) spent the
+2500-token budget thinking and returned nothing; a rerun with a larger budget was in flight. L3S
+LLMHub answered 503 / timed out that day. One probe on two plans is a smoke test, not a ranking.
+- Key: `KISSKI_API_KEY` in the environment on pascal, set by the user (a key for Kelpod only, not
+  the one the DAISEC chatbot uses). If it is missing, ask; never borrow other keys.
+- Limits per key: 10 requests / 10 s, 400 / hour, 800 / day. Cache every answer on disk keyed by
+  (model, prompt hash, image hash) so reruns cost nothing; respect `retry-after` on 429.
+- Use `temperature` 0, send the plan at its native resolution (also try a 2x upscale and tiles for
+  low-res scans), keep the raw answers in the experiment folder.
+- Privacy: public plans (DIN web plans, synthetic plans) may go to the API. Do not send the user's
+  uploaded historic plans or anything from the pilot to an external API without the user's consent;
+  for those run Gemma 4 locally on the cluster (open weights; check size and licence first, log
+  GPU hours in docs/EXPERIMENTS.md) or skip them.
+- Still check first what exists (VLM floor-plan parsing papers/repos). Branch `exp/vlm-reader`.
+Data: the 5 real plans (`~/kelpod-data/real/user-feedback-2026-11-24/` 3 historic,
+`~/kelpod-data/real/din-web-2026-11-24/` 2 DIN web plans) plus val-synth for a regression check.
+Measure per plan vs. main: rooms found / room IoU (agent labels where they exist), closure, scale
+correct, runtime and cost per plan; report honestly (5 real plans are not a benchmark). Promote
+only through the protocol.
 
 ## Queued, not urgent (user, 2026-11-24 13:15 CET): make Kelpod work on real historic plans
 
