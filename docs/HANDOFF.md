@@ -12,7 +12,12 @@ It mostly calls the KISSKI API (key and 200-requests/day budget: see section D),
 GPU and at most a small CPU job; the agent job stays small. Keep handling the gate result as
 planned when it lands.
 
-## PAUSED by Kevin on 2026-11-25 (~17:30 CET)
+## Pause 2026-11-25 to 2026-11-28 (resumed 2026-11-29)
+
+Resumed on 29 Nov: learned-v2 locked run FAIL (see EXPERIMENTS); eval fixes merged (gate budget
+count, p95 limit only where the baseline meets it); exp/ood-geometry started.
+
+### What was in flight at the pause (historical)
 
 Kelpod is paused to free the agent and the GPUs for another project. The stop flag `.agent-stop`
 is set and the cron watchdog is removed **on purpose**. Resume with `scripts/cockroach.sh start`.
