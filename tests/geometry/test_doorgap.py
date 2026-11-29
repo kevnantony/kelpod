@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from geo_fixtures import INT, Drawer, ocr, page, seg, two_room_house  # noqa: E402
+from geo_fixtures import EXT, INT, Drawer, ocr, page, seg, two_room_house  # noqa: E402
 
 from kelpod import geometry  # noqa: E402
 from kelpod.contracts import OpeningKind, WallKind  # noqa: E402
@@ -23,13 +23,26 @@ def _house(end_x: float, dr: Drawer):
     return walls, rooms
 
 
-def test_door_gap_beside_cross_wall_closes_room_and_adds_door():
+def test_door_gap_in_a_ring_closes_room_and_adds_door():
+    prm = GeometryParams()
+    k = WallKind.EXTERIOR
+    t = 0.3
+    # a 4 x 4 m room whose east wall has a 1.0 m plain gap (door in a solid wall)
+    segs = [
+        Seg((0, 0), (4, 0), t, k), Seg((4, 0), (4, 1.5), t, k), Seg((4, 2.5), (4, 4), t, k),
+        Seg((4, 4), (0, 4), t, k), Seg((0, 4), (0, 0), t, k),
+    ]
+    issues: list[str] = []
+    out, doors = close_door_gaps(segs, prm, issues)
+    assert len(out) == len(segs) + 1 and len(doors) == 1
+    assert doors[0].kind == OpeningKind.DOOR and any("door gap" in i for i in issues)
+
+
+def test_door_gap_that_only_splits_a_closed_room_is_left_to_the_area_gate():
     dr = Drawer(seed=1)
-    walls, rooms = _house(7.0, dr)  # 1.0 m centreline gap to the east wall
+    walls, rooms = _house(7.0, dr)  # partition stops 1.0 m short of the east wall
     g = geometry.run(page(), seg(walls, rooms=rooms), ocr())
-    assert len(g.rooms) == 3, g.report.issues
-    assert any(o.kind == OpeningKind.DOOR for o in g.openings)
-    assert any("door gap" in i for i in g.report.issues)
+    assert not any("door gap" in i for i in g.report.issues)
 
 
 def test_no_bridge_when_nothing_is_within_reach():

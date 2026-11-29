@@ -10,12 +10,10 @@ dangling wall end is bridged here when
   (thickness within ``thickness_compat_m``, centrelines within a small offset), or a
   perpendicular wall (so a gap towards open air, e.g. an entrance with nothing behind it, is left
   alone), and
-* it makes the graph better: the set of bridges must raise the number of closed rooms, and each
-  bridge kept must be needed for that (leave-one-out). This is the door-sized case of the
-  ring-closing gate of ``graph.close_open_rooms``: a door gap in a partition closes a new ring (a
-  room is split off), which the area gate of ``close_open_rooms`` would not count. Order in
-  ``geometry.run``: doorgap first, then ``close_open_rooms``; a bridged end is no longer
-  dangling, so nothing is closed twice.
+* it closes a room ring, the same evidence gate as ``graph.close_open_rooms``: the set of bridges
+  must raise the enclosed room area by more than ``min_room_area_m2`` (merely splitting a closed
+  room does not count), and each bridge kept must be needed for that (leave-one-out). Bridges
+  made here are no longer dangling, so ``close_open_rooms`` does not close them a second time.
 
 Each kept bridge is returned as a synthetic door opening.
 """
@@ -27,7 +25,7 @@ from dataclasses import dataclass
 
 from kelpod.contracts import OpeningKind, Point
 
-from .graph import GraphBuilder, Seg, find_rooms
+from .graph import Seg, _enclosed_area
 from .lines import OpeningM
 from .params import GeometryParams
 
@@ -157,11 +155,6 @@ def candidates(segs: list[Seg], prm: GeometryParams) -> list[_Cand]:
     return cands
 
 
-def _n_rooms(segs: list[Seg], prm: GeometryParams) -> int:
-    nodes, walls = GraphBuilder(segs, prm).finish()
-    return len(find_rooms(nodes, walls, prm)[0])
-
-
 def close_door_gaps(
     segs: list[Seg], prm: GeometryParams, issues: list[str]
 ) -> tuple[list[Seg], list[OpeningM]]:
@@ -169,18 +162,18 @@ def close_door_gaps(
     cands = candidates(segs, prm)[: prm.door_gap_max_candidates]
     if not cands:
         return segs, []
-    base = _n_rooms(segs, prm)
+    base = _enclosed_area(segs, prm)
     keep = list(cands)
-    n_all = _n_rooms(segs + [c.seg for c in keep], prm)
-    if n_all <= base:
+    n_all = _enclosed_area(segs + [c.seg for c in keep], prm)
+    if n_all <= base + prm.min_room_area_m2:
         return segs, []
     # drop every bridge that is not needed for the gain (widest gaps first)
     for c in sorted(cands, key=lambda c: -c.gap):
         trial = [k for k in keep if k is not c]
-        if _n_rooms(segs + [k.seg for k in trial], prm) >= n_all:
+        if _enclosed_area(segs + [k.seg for k in trial], prm) >= n_all - prm.min_room_area_m2:
             keep = trial
     issues.append(
-        f"Closed {len(keep)} door gap(s) in solid walls (room count {base} -> {n_all}); "
+        f"Closed {len(keep)} door gap(s) in solid walls (enclosed room area {base:.1f} -> {n_all:.1f} m2); "
         "added as doors. Please check them."
     )
     return segs + [c.seg for c in keep], [c.opening for c in keep if c.opening is not None]

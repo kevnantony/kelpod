@@ -118,7 +118,7 @@ def convert_all(
         dest = None
         if output is not None:
             o = Path(output)
-            dest = o if label is None else o.with_name(f"{o.stem}_{label}{o.suffix}")
+            dest = o if label is None or not all_plans else o.with_name(f"{o.stem}_{label}{o.suffix}")
         out.append(
             _convert_page(
                 crop, sheet, stem, dest, schema, storey_height_m, ocr_backend, segment_backend, timings, segmenter

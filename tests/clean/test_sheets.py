@@ -65,3 +65,19 @@ def test_dimension_chain_strips_around_a_hatched_plan_are_not_plans():
     for x in (120, 1080):
         cv2.line(ink, (x, 200), (x, 700), 1, 2)
     assert len(split_plans(ink.astype(bool))) < 2
+
+
+def test_convert_writes_the_requested_file_even_if_a_sheet_was_split(monkeypatch, tmp_path):
+    """convert() = one result at exactly ``output``; only convert_all names ``_planN`` files."""
+    from kelpod import pipeline
+
+    sheet = object()
+    monkeypatch.setattr(pipeline.clean, "run", lambda *a, **k: [sheet])
+    monkeypatch.setattr(pipeline, "_plan_pages", lambda s, all_plans: [(sheet, "plan1"), (sheet, "plan2")][: 2 if all_plans else 1])
+    monkeypatch.setattr(pipeline.segment, "get_segmenter", lambda name: None)
+    dests = []
+    monkeypatch.setattr(pipeline, "_convert_page", lambda *a: dests.append(a[3]) or a[3])
+    out = tmp_path / "model.ifc"
+    pipeline.convert_all("x.png", out, segment_backend="classical", all_plans=False)
+    pipeline.convert_all("x.png", out, segment_backend="classical", all_plans=True)
+    assert dests == [out, tmp_path / "model_plan1.ifc", tmp_path / "model_plan2.ifc"]
