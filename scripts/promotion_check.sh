@@ -52,7 +52,7 @@ fi
 
 if [ $fail -eq 0 ] && [ "$MODE" != "--no-eval" ]; then
   if [ -f "$WT/scripts/locked_eval.py" ]; then
-    n=$(grep -c "| $CAND |" eval/TEST_LOG.md 2>/dev/null || echo 0)
+    n=$(grep -c "| $CAND |" eval/TEST_LOG.md 2>/dev/null); n=${n:-0}  # grep -c prints 0 itself when nothing matches
     [ "$n" -ge 2 ] && bad "locked-run budget used up for $CAND (2 per branch)"
     [ $fail -eq 0 ] && { (cd "$REPO" && uv run --quiet python "$WT/scripts/locked_eval.py" \
         --candidate "$WT" --baseline "$WB" --branch "$CAND" --log eval/TEST_LOG.md) || bad "promotion rule not met"; }
