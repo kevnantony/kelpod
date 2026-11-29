@@ -9,24 +9,27 @@ See [KELPOD_CONTEXT.md](KELPOD_CONTEXT.md) for the product and
 <!-- status:start (kept current by the lead agent; see CLAUDE.md) -->
 ## Status
 
-_Last updated: 2026-11-29 02:10 CET. Kelpod work resumed after the pause (25-28 Nov). Numbers are
-synthetic unless marked "real"._
+_Last updated: 2026-11-29 07:03 CET. Numbers are synthetic unless marked "real"._
 
 **Done**
 - `main` = **`baseline-v1`**: the learned segmenter is the default. On the held-out synthetic test
   splits, plans that come out closed and correct went from 30 % to 60 % (worse of 2 seeds).
-- `exp/learned-v2` (segmenter retrained on wider drawing styles, 2 seeds, 6.5 GPU-h), dev proxies
-  (synthetic):
-  - hard proxy, plans closed and correct: 87-89 % -> 95-97 %;
-  - edits per plan: -40 %.
-- Historic plans (`exp/historic-v2`, unmerged), real, agent-made labels, room IoU: Tafel 71
-  0.00 -> 0.72 / 0.55, Gundel 0.00 -> 0.25, villa 0.17 -> 0.41.
+- `exp/learned-v2` (segmenter retrained on wider drawing styles, 6.5 GPU-h): locked run **failed**.
+  - Worse on the held-out test style and on fresh plans: -2.9 pp correct-closed on the primary
+    split, fresh 55 % -> 45 % for one seed.
+  - The dev proxies had predicted +6-8 pp. Wider training styles that exclude the held-out style do
+    not transfer to it. Not promoted.
+- Evaluation fixes, merged:
+  - the 2-runs-per-branch budget is now also counted on a branch's first run;
+  - the absolute runtime limit (p95 < 180 s) now applies only where the baseline meets it. On the
+    Swiss set the baseline itself needs about 193 s (whole storeys), so the limit failed every
+    candidate there. The relative +25 % rule still applies everywhere. **Please review this rule
+    change.**
 
 **Doing now**
-- Locked promotion run for `exp/learned-v2` (Slurm job 130694, ~5-6 h).
-
-**Next**
-- Promote learned-v2 if it passes; otherwise log why.
+- `exp/ood-geometry`: why the out-of-distribution plans (Swiss Dwellings / ResPlan renders) never
+  come out closed (0 %), although walls are found (wall F1 0.88 / 0.96). Diagnose and fix on
+  validation data only.
 
 **Questions for you**
 - **How should real-plan improvements be promoted?** `exp/historic-v2` clearly helps your real
