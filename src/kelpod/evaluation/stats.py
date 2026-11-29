@@ -188,6 +188,7 @@ def decide(
     primary: str,
     p95_cand: dict[str, float | None],
     families: dict[str, str],
+    p95_base: dict[str, float | None] | None = None,
     test_real_pages: int = 0,
     family_deltas: dict[str, dict[str, Delta]] | None = None,
 ) -> Decision:
@@ -211,7 +212,12 @@ def decide(
             if msg:
                 regs.append(f"{split}: {msg}")
         p95 = p95_cand.get(split)
-        if p95 is not None and p95 >= P95_LIMIT_S:
+        p95_b = (p95_base or {}).get(split)
+        # The absolute limit is a product target per page. Where the baseline itself is already
+        # over it (e.g. whole-storey Swiss floors), it cannot tell candidates apart; there the
+        # relative runtime tolerance of rule 3 (median, +25 %) still applies.
+        base_over = p95_b is not None and p95_b >= P95_LIMIT_S
+        if p95 is not None and p95 >= P95_LIMIT_S and not base_over:
             regs.append(f"{split}: runtime p95 {p95:.1f} s >= {P95_LIMIT_S:.0f} s")
     dec.rules.append(
         RuleResult("3 no hidden regression", not regs, "; ".join(regs) or "none on any split")
