@@ -99,7 +99,9 @@ A candidate is promoted only if **all** of the following hold:
    - −1 pp for rates;
    - −0.01 for IoU and F1;
    - +5% for edit cost and errors;
-   - +25% for runtime, with p95 under 180 s.
+   - +25% for runtime, with p95 under 180 s. The absolute 180 s limit applies on every split where the
+    baseline meets it; on a split where the baseline's own p95 is already over 180 s (e.g. whole
+    storeys of 20-30 rooms in test-ood-swiss), only the relative runtime tolerance applies there.
 4. **It generalises.** The gain is present (Δ > 0) on at least two of test-synth, test-ood and
    fresh, not only on one. A gain that appears only on synthetic splits is reported, but it is not
    enough for promotion once test-real exists.

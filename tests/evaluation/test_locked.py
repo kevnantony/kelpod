@@ -291,3 +291,17 @@ def test_save_roundtrip_for_runner(tmp_path):
     d = save(generate(2, 0.2, style="heldout"), tmp_path / "p")
     data = json.loads((d / "ground_truth.json").read_text())
     assert PlanGraph.model_validate(data["graph"]).scale_source == "ground_truth"
+
+
+def test_decide_p95_limit_skipped_when_baseline_over():
+    """Where the baseline itself is over the absolute p95 limit, the limit cannot tell candidates
+    apart; it must not flag them (the relative runtime rule still applies)."""
+    deltas = {"primary": _deltas(0.05, 0.01), "fresh": _deltas(0.05, 0.01),
+              "test-synth": _deltas(0.05, 0.01)}  # fmt: skip
+    kw = dict(primary="primary", families={"fresh": "fresh", "test-synth": "test-synth"})
+    over = stats.decide(deltas, {k: _kinds() for k in deltas}, p95_cand={"fresh": 195.0},
+                        p95_base={"fresh": 193.0}, **kw)  # fmt: skip
+    assert not any("p95" in r.detail for r in over.rules)
+    under = stats.decide(deltas, {k: _kinds() for k in deltas}, p95_cand={"fresh": 195.0},
+                         p95_base={"fresh": 150.0}, **kw)  # fmt: skip
+    assert any("p95" in r.detail for r in under.rules) and not under.passed

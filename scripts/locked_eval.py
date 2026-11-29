@@ -383,6 +383,14 @@ def split_items(desc: dict, fresh_dir: Path | None, limit: int | None) -> list[d
     return rows[:limit] if limit else rows
 
 
+def _p95_flag(r: dict) -> str:
+    if (r["p95_cand"] or 0) < 180:
+        return "ok"
+    if (r["p95_base"] or 0) >= 180:
+        return "over 180 s, baseline too (relative rule applies)"
+    return "OVER 180 s"
+
+
 def build_fresh(cand_commit: str, base_commit: str, n: int, workers: int) -> Path:
     from kelpod.evaluation.splits import FRESH, fresh_params, generate_synth
 
@@ -568,7 +576,7 @@ def markdown(res: dict, decisions: dict, meta: dict) -> str:
                 lines.append(f"| {label} | {_fmt(d.base)} | {_fmt(d.cand)} | {ci} | {flag} |")
             lines.append(
                 f"| runtime p95 s | {_fmt(r['p95_base'])} | {_fmt(r['p95_cand'])} | | "
-                f"{'ok' if (r['p95_cand'] or 0) < 180 else 'OVER 180 s'} |"
+                f"{_p95_flag(r)} |"
             )
             lines.append("")
     lines += ["### Promotion rule (§4)", ""]
@@ -781,6 +789,7 @@ def main(argv: list[str] | None = None) -> int:
         dec = decide(
             deltas, kinds, primary=primary, family_deltas=fam_deltas,
             p95_cand={n: r["p95_cand"] for n, r in res[side].items()},
+            p95_base={n: r["p95_base"] for n, r in res[side].items()},
             families=fams, test_real_pages=test_real_pages,
         )  # fmt: skip
         dec.rules[0].detail = f"[{label}: {', '.join(names) or 'none available'}] " + (
