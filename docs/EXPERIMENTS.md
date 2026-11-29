@@ -13,7 +13,18 @@ Hypothesis, change, data, GPU hours (with justification), results, decision. App
 - **Locked gate:** Slurm 130694 cancelled after 45 min: 8 workers ran at 8.9 s/run, i.e. ~9.9 h for
   4000 runs, too close to its 10 h limit (no TEST_LOG line written, budget not used). Resubmitted
   as 130703 with a full node (32 CPUs = 16 workers / 96 GB, <= 14 h; expected ~5 h).
-  Original plan: 16 CPUs / 48 GB, <= 10 h; expected ~4.5-6 h: test-synth 300 +
+  Original plan: 16 CPUs / 48 GB, <= 10 h; expected ~4.5-6 h
+- **Locked run 1 of 2 (Slurm 130703, 4 h on 16 workers): FAIL.** Worse seed s2: primary (test-ood
+  pooled + fresh) correct-closed -2.9 pp [-4.6, -1.1]; fresh 0.55 -> 0.45 (s2) / 0.58 -> 0.53 (s1);
+  test-synth (held-out style) 0.537 -> 0.480 (s1) / 0.60 -> 0.577 (s2... per pair, see log);
+  edit cost -3 % on test-ood; room IoU +0.01. Rule 3 also flags area/envelope errors on test-synth
+  for s2. **Not promoted.** Lesson: both dev proxies (+6-8 pp) pointed the wrong way: wider
+  train-only styles do not transfer to the held-out style; the proxies must be replaced by
+  something that predicts the test style (or the held-out style question settled, see README).
+- **Protocol flaw found:** test-ood-swiss runtime p95 is ~193 s for the *baseline itself* (whole
+  storeys of 20-30 rooms), so the absolute "p95 < 180 s" check fails every candidate on that split.
+  Fix on eval/p95-baseline: the absolute limit applies where the baseline meets it; the relative
+  +25 % rule still applies everywhere.: test-synth 300 +
   test-ood 500 + fresh 200, 2 paired seeds each side). Justification: the dev proxies show a clear
   gain for both seeds; same architecture and inference path, so runtime should be unchanged.
 
