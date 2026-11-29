@@ -101,10 +101,15 @@ def run_task_graph(task: dict) -> dict:
     row = {k: task[k] for k in ("split", "id", "side")}
     try:
         try:
-            subprocess.run([task["python"], "-I", str(le.RUNNER), name, str(out)], cwd=work,
-                           env=le._clean_env(task.get("env")), timeout=le.TIMEOUT_S,
-                           capture_output=True, check=False)  # fmt: skip
-            result = json.loads(out.read_text()) if out.is_file() else {"ok": False}
+            proc = subprocess.run([task["python"], "-I", str(le.RUNNER), name, str(out)],
+                                  cwd=work, env=le._clean_env(task.get("env")),
+                                  timeout=le.TIMEOUT_S, capture_output=True,
+                                  check=False)  # fmt: skip
+            result = json.loads(out.read_text()) if out.is_file() else {
+                "ok": False,
+                "error": f"no result, exit code {proc.returncode}: "
+                + proc.stderr.decode(errors="replace")[-400:],
+            }
         except subprocess.TimeoutExpired:
             result = {"ok": False, "error": "timeout"}
         pred = PlanGraph.model_validate(result["graph"]) if result.get("ok") else None
