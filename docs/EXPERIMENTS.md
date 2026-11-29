@@ -293,3 +293,18 @@ Measured (val smoke, 2 seeds, main -> branch, seed 0): see the report of job 130
 correct_closed on swiss/resplan/cubicasa stays 0.00. Runtime unchanged (median +-2 %).
 Not done (ideas): drop free stubs shorter than 1 m; ray limit by room size; non-axis walls; why swiss
 `correct_closed` needs every room IoU >= 0.85.
+
+### ood-geometry v2: gated closures (replaces the ungated version above)
+
+The ungated version failed rule 3 (room precision -4, wall precision -2 points). Two causes found on 24 dev
+plans: (1) joins to the nearest point of a *parallel* neighbouring wall bent walls sideways (wall F1 0.971 ->
+0.959 with snaps alone); now a join must lie within ~17 degrees of the wall's own direction (lateral offset
+<= max(5 cm, 0.3 x distance)). (2) long extensions that do not close a ring: a closure longer than 0.40 m is
+kept only if leaving it out lowers the enclosed room area by more than 0.5 m2 (leave-one-out, longest
+first; splitting a closed room does not count). Gaps up to 0.40 m are always joined. Design after the
+evidence gate of exp/historic-v2 `doorgap.py` (read, not merged).
+Measured: job 130732 (CPU, 32 cores, 2.2 h, 2000 runs), val smoke, seed 0, main -> branch: val-synth
+correct_closed 0.945 -> 0.980; val-swiss room IoU 0.474 -> 0.553, recall 0.51 -> 0.60, room precision
+0.853 -> 0.851; val-resplan IoU 0.618 -> 0.705, recall 0.68 -> 0.78, closed 0.11 -> 0.16, precision
+0.969 -> 0.956; no rule-3 flag on any split, both seeds. Gains are smaller than the ungated version (IoU
++0.09 instead of +0.14/+0.18); the ungated extra recall came mostly from splitting rooms.
