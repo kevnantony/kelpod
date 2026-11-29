@@ -150,7 +150,14 @@ def _extent(pred) -> list[float] | None:
     return [round(max(xs1) - min(xs0), 3), round(max(ys1) - min(ys0), 3)] if xs0 else None
 
 
-def run(its: list[dict], workers: int, variant: str | None, prompt: str, tag: str) -> Path:
+def run(
+    its: list[dict],
+    workers: int,
+    variant: str | None,
+    prompt: str,
+    tag: str,
+    only: list[str] | None = None,
+) -> Path:
     tmp = ROOT / "runs" / "vlm" / "tmp"
     tmp.mkdir(parents=True, exist_ok=True)
     sides = {
@@ -170,6 +177,7 @@ def run(its: list[dict], workers: int, variant: str | None, prompt: str, tag: st
         {**{k: it[k] for k in ("split", "id", "input", "gt")}, "side": s, "tmp": str(tmp), **cfg}
         for it in its
         for s, cfg in sides.items()
+        if not only or s in only
     ]
     t0 = time.time()
     with ProcessPoolExecutor(workers) as ex:
@@ -274,13 +282,26 @@ def main() -> int:
     ap.add_argument("--prompt", default="v2")
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--tag", default=None)
+    ap.add_argument("--sides", nargs="+", default=None, help="main and/or vlm (default both)")
+    ap.add_argument(
+        "--merge-main",
+        type=Path,
+        default=None,
+        help="take the main side rows from this earlier compare-*.json",
+    )
     a = ap.parse_args()
     its = items(a.synth, a.din)
     if a.prefetch:
         prefetch(its, a.variant, a.prompt, a.workers)
     if a.run:
         tag = a.tag or f"{a.variant or 'auto'}-{a.prompt}-{int(time.time())}"
-        p = run(its, a.workers, a.variant, a.prompt, tag)
+        p = run(its, a.workers, a.variant, a.prompt, tag, a.sides)
+        if a.merge_main:
+            d = json.loads(p.read_text())
+            old = json.loads(a.merge_main.read_text())["rows"]
+            d["rows"] += [r for r in old if r["side"] == "main"]
+            d["main_from"] = str(a.merge_main)
+            p.write_text(json.dumps(d, indent=1))
         print(report(p))
     for p in a.report or []:
         print(report(p))
