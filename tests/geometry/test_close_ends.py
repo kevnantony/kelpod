@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from kelpod.contracts import WallKind
 from kelpod.geometry import GeometryParams
-from kelpod.geometry.graph import GraphBuilder, Seg, close_free_ends, find_rooms, node_segments
+from kelpod.geometry.graph import (
+    GraphBuilder,
+    Seg,
+    close_free_ends,
+    close_open_rooms,
+    find_rooms,
+    node_segments,
+)
 
 PRM = GeometryParams()
 K = WallKind.INTERIOR
@@ -59,3 +66,19 @@ def test_diagonal_free_end_extends_along_its_direction():
     assert n == 1
     ends = {p for s in new for p in (s.p0, s.p1)}
     assert any(abs(x - 4) < 1e-6 and abs(y - 4) < 1e-6 for x, y in ends)
+
+
+def test_gated_closure_kept_when_it_closes_a_room():
+    segs = _box()[:3] + [Seg((0, 4), (0, 1.0), 0.24, K)]  # open ring, 1 m gap at the corner
+    new, n = close_open_rooms(node_segments(segs, 0.005), PRM)
+    assert n >= 1
+    assert len(_rooms(new)[2]) == 1
+
+
+def test_gated_closure_dropped_when_it_closes_nothing():
+    # a free partition inside an open plan (no ring possible) that would only be extended onto a wall
+    segs = [Seg((0, 0), (6, 0), 0.24, K), Seg((0, 4), (2, 4), 0.24, K), Seg((1, 0), (1, 2.5), 0.12, K)]
+    _, n_plain = close_free_ends(node_segments(segs, 0.005), PRM)
+    gated, n = close_open_rooms(node_segments(segs, 0.005), PRM)
+    assert n_plain == 1 and n == 0
+    assert _rooms(gated)[2] == []

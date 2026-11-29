@@ -31,7 +31,7 @@ from .graph import (
     GraphBuilder,
     Seg,
     attach_openings,
-    close_free_ends,
+    close_open_rooms,
     find_rooms,
     label_rooms,
     node_segments,
@@ -194,7 +194,7 @@ def _run(
     nodes, walls = gb.finish()
     n_closed = 0
     if prm.close_ray_m > 0:
-        segs, n_closed = close_free_ends(_segs_of(nodes, walls), prm)
+        segs, n_closed = close_open_rooms(_segs_of(nodes, walls), prm)
         if n_closed:
             segs = node_segments(segs, eps=prm.node_tol_m / 2)
             gb = GraphBuilder(segs, prm)

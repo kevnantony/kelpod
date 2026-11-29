@@ -118,8 +118,55 @@ def node_segments(segs: list[Seg], eps: float) -> list[Seg]:
 
 
 def close_free_ends(segs: list[Seg], prm: GeometryParams) -> tuple[list[Seg], int]:
-    """Join dangling wall ends: to a wall end or wall nearby, else by extension along their own
-    direction to the first wall they meet. Returns new segments (not yet noded) and the count."""
+    """Join all dangling wall ends (see :func:`closure_candidates`). Returns new segments (not yet
+    noded) and the count."""
+    new = list(segs)
+    cands = closure_candidates(segs, prm)
+    for i, seg, _ in cands:
+        new[i] = seg
+    return new, len(cands)
+
+
+def _enclosed_area(segs: list[Seg], prm: GeometryParams) -> float:
+    gb = GraphBuilder(node_segments(segs, eps=prm.node_tol_m / 2), prm)
+    nodes, walls = gb.finish()
+    return sum(r.area_m2 for r in find_rooms(nodes, walls, prm)[0])
+
+
+def close_open_rooms(segs: list[Seg], prm: GeometryParams) -> tuple[list[Seg], int]:
+    """Like :func:`close_free_ends`, but a closure longer than ``close_free_m`` is kept only if
+    it is needed to close a room ring (the enclosed room area drops by more than
+    ``min_room_area_m2`` when it is left out; merely splitting a closed room does not count), so
+    partitions that really end freely stay free."""
+    cands = closure_candidates(segs, prm)
+    if not cands:
+        return list(segs), 0
+    keep = [True] * len(cands)
+
+    def build() -> list[Seg]:
+        out = list(segs)
+        for k, (i, seg, _) in zip(keep, cands, strict=True):
+            if k:
+                out[i] = seg
+        return out
+
+    best = _enclosed_area(build(), prm)
+    for k in sorted(range(len(cands)), key=lambda k: -cands[k][2]):  # longest first
+        if cands[k][2] <= prm.close_free_m:
+            continue
+        keep[k] = False
+        a = _enclosed_area(build(), prm)
+        if a > best - prm.min_room_area_m2:
+            best = min(best, a)  # not needed
+        else:
+            keep[k] = True
+    return build(), sum(keep)
+
+
+def closure_candidates(segs: list[Seg], prm: GeometryParams) -> list[tuple[int, Seg, float]]:
+    """(segment index, replacement segment, closure length) for every dangling wall end that can
+    join the nearest wall or wall end within ``close_node_m``, else be extended along its own
+    direction to the first wall within ``close_ray_m``."""
     tol = max(prm.node_tol_m, 1e-3)
     ends: dict[tuple[int, int], list[tuple[int, int]]] = {}
     for i, s in enumerate(segs):
@@ -127,7 +174,7 @@ def close_free_ends(segs: list[Seg], prm: GeometryParams) -> tuple[list[Seg], in
             ends.setdefault((round(p[0] / tol), round(p[1] / tol)), []).append((i, k))
     free = [v[0] for v in ends.values() if len(v) == 1 and segs[v[0][0]].length > 1e-6]
     new = list(segs)
-    n_closed = 0
+    out: list[tuple[int, Seg, float]] = []
     for i, k in free:
         s = new[i]
         n_pt, o_pt = (s.p0, s.p1) if k == 0 else (s.p1, s.p0)
@@ -152,9 +199,17 @@ def close_free_ends(segs: list[Seg], prm: GeometryParams) -> tuple[list[Seg], in
                     if math.dist(e, n_pt) <= prm.close_node_m and math.dist(e, n_pt) <= d + 0.15:
                         c, d = e, math.dist(e, n_pt)
                         break
-                if best is None or d < best[0]:
+                # the wall must not bend: the join lies (nearly) in the wall's own direction
+                lateral = abs(_cross(u, (c[0] - n_pt[0], c[1] - n_pt[1])))
+                ahead = (c[0] - n_pt[0]) * u[0] + (c[1] - n_pt[1]) * u[1]
+                if lateral <= max(0.05, 0.3 * abs(ahead)) and ahead >= -0.05 and (
+                    best is None or d < best[0]
+                ):
                     best = (d, c)
-                continue
+                    continue
+                if d < 1e-9:
+                    continue
+                # otherwise fall through to the ray test below
             den = _cross(u, sv)
             if abs(den) < 1e-9 * Ls:
                 # collinear wall ahead: join its nearer end
@@ -172,10 +227,9 @@ def close_free_ends(segs: list[Seg], prm: GeometryParams) -> tuple[list[Seg], in
                 best = (t, (n_pt[0] + t * u[0], n_pt[1] + t * u[1]))
         if best is None:
             continue
-        _, c = best
-        new[i] = Seg(c, s.p1, s.t, s.kind) if k == 0 else Seg(s.p0, c, s.t, s.kind)
-        n_closed += 1
-    return new, n_closed
+        d, c = best
+        out.append((i, Seg(c, s.p1, s.t, s.kind) if k == 0 else Seg(s.p0, c, s.t, s.kind), d))
+    return out
 
 
 class GraphBuilder:

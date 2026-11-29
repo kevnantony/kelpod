@@ -60,6 +60,9 @@ class GeometryParams:
     """A dangling wall end is extended along its own direction to the first wall it meets within
     this distance (open-plan partitions, door gaps the segmentation cut into the wall), so that
     rooms close. Free ends farther from any wall stay free and are reported."""
+    close_free_m: float = 0.40
+    """Closures up to this length are gaps next to a wall end or wall (cut by an opening, segmentation dropouts) and always kept; longer ones are kept only
+    if they close a room ring."""
     min_component_share: float = 0.25
     """Wall groups without a loop and shorter than this share of the main group are dropped."""
 
