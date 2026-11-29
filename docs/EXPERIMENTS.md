@@ -10,7 +10,10 @@ Hypothesis, change, data, GPU hours (with justification), results, decision. App
   proxies; room-count match 0.955-0.985 -> 0.99-1.0.
 - **Val smoke (job 129106): no numbers.** The splits were passed comma-joined (`--splits
   a,b,c`); the script expects space-separated names and skipped them as unknown. ~16 CPU-h wasted.
-- **Locked gate:** Slurm 130694 (16 CPUs / 48 GB, <= 10 h; expected ~4.5-6 h: test-synth 300 +
+- **Locked gate:** Slurm 130694 cancelled after 45 min: 8 workers ran at 8.9 s/run, i.e. ~9.9 h for
+  4000 runs, too close to its 10 h limit (no TEST_LOG line written, budget not used). Resubmitted
+  as 130703 with a full node (32 CPUs = 16 workers / 96 GB, <= 14 h; expected ~5 h).
+  Original plan: 16 CPUs / 48 GB, <= 10 h; expected ~4.5-6 h: test-synth 300 +
   test-ood 500 + fresh 200, 2 paired seeds each side). Justification: the dev proxies show a clear
   gain for both seeds; same architecture and inference path, so runtime should be unchanged.
 
