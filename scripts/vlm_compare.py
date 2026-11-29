@@ -33,7 +33,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE_WT = Path("~/kelpod-wt/vlm-base").expanduser()
-CKPT = Path("~/kelpod-models/kelpod-seg/v1-s1/model.onnx").expanduser()
+CKPT = Path(
+    os.environ.get("VLM_CMP_CKPT", "~/kelpod-models/kelpod-seg/v1-s1/model.onnx")
+).expanduser()
 OUT = ROOT / "runs" / "vlm"
 sys.path.insert(0, str(ROOT / "scripts"))
 

@@ -34,7 +34,7 @@ ALL_PARTS = ("crop", "dims", "scale", "stamps", "exterior", "search")
 
 def parts() -> set[str]:
     raw = os.environ.get("KELPOD_VLM_PARTS", "")
-    return set(p.strip() for p in raw.split(",") if p.strip()) or set(ALL_PARTS)
+    return set(p.strip() for p in raw.replace("+", ",").split(",") if p.strip()) or set(ALL_PARTS)
 
 
 @dataclass

@@ -16,8 +16,8 @@
 #SBATCH --time=01:00:00
 #SBATCH -o runs/vlm/slurm-%x-%j.out
 cd "${SLURM_SUBMIT_DIR}"
-ARGS=(--run --synth "${NSYNTH:-200}" --din --workers 32 --prompt "${PROMPT:-v2}" --tag "${TAG:-run}")
+ARGS=(--run --synth "${NSYNTH:-200}" --din --workers "${SLURM_CPUS_PER_TASK:-32}" --prompt "${PROMPT:-v2}" --tag "${TAG:-run}")
 [ -n "$VARIANT" ] && ARGS+=(--variant "$VARIANT")
 [ -n "$SIDES" ] && ARGS+=(--sides $SIDES)
 [ -n "$MERGE_MAIN" ] && ARGS+=(--merge-main "$MERGE_MAIN")
-/usr/bin/time -v uv run python scripts/vlm_compare.py "${ARGS[@]}"
+uv run python scripts/vlm_compare.py "${ARGS[@]}"
