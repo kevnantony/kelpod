@@ -117,6 +117,67 @@ def node_segments(segs: list[Seg], eps: float) -> list[Seg]:
     return out
 
 
+def close_free_ends(segs: list[Seg], prm: GeometryParams) -> tuple[list[Seg], int]:
+    """Join dangling wall ends: to a wall end or wall nearby, else by extension along their own
+    direction to the first wall they meet. Returns new segments (not yet noded) and the count."""
+    tol = max(prm.node_tol_m, 1e-3)
+    ends: dict[tuple[int, int], list[tuple[int, int]]] = {}
+    for i, s in enumerate(segs):
+        for k, p in enumerate((s.p0, s.p1)):
+            ends.setdefault((round(p[0] / tol), round(p[1] / tol)), []).append((i, k))
+    free = [v[0] for v in ends.values() if len(v) == 1 and segs[v[0][0]].length > 1e-6]
+    new = list(segs)
+    n_closed = 0
+    for i, k in free:
+        s = new[i]
+        n_pt, o_pt = (s.p0, s.p1) if k == 0 else (s.p1, s.p0)
+        L = s.length
+        u = ((n_pt[0] - o_pt[0]) / L, (n_pt[1] - o_pt[1]) / L)
+        best: tuple[float, Point] | None = None
+        for j, o in enumerate(new):
+            if j == i:
+                continue
+            q0, q1 = o.p0, o.p1
+            sv = (q1[0] - q0[0], q1[1] - q0[1])
+            Ls = math.hypot(*sv)
+            if Ls < 1e-9:
+                continue
+            # nearest point of the other wall (for wall ends and walls within close_node_m)
+            w = ((n_pt[0] - q0[0]) * sv[0] + (n_pt[1] - q0[1]) * sv[1]) / (Ls * Ls)
+            w = min(1.0, max(0.0, w))
+            c = (q0[0] + w * sv[0], q0[1] + w * sv[1])
+            d = math.dist(c, n_pt)
+            if d <= prm.close_node_m:
+                for e in (q0, q1):  # prefer a wall end
+                    if math.dist(e, n_pt) <= prm.close_node_m and math.dist(e, n_pt) <= d + 0.15:
+                        c, d = e, math.dist(e, n_pt)
+                        break
+                if best is None or d < best[0]:
+                    best = (d, c)
+                continue
+            den = _cross(u, sv)
+            if abs(den) < 1e-9 * Ls:
+                # collinear wall ahead: join its nearer end
+                for e in (q0, q1):
+                    t = (e[0] - n_pt[0]) * u[0] + (e[1] - n_pt[1]) * u[1]
+                    off = abs(_cross(u, (e[0] - n_pt[0], e[1] - n_pt[1])))
+                    if 0 < t <= prm.close_ray_m and off < 0.1 and (best is None or t < best[0]):
+                        best = (t, e)
+                continue
+            qp = (q0[0] - n_pt[0], q0[1] - n_pt[1])
+            t = _cross(qp, sv) / den
+            uu = _cross(qp, u) / den
+            eps = 0.05 / Ls
+            if 0 < t <= prm.close_ray_m and -eps <= uu <= 1 + eps and (best is None or t < best[0]):
+                best = (t, (n_pt[0] + t * u[0], n_pt[1] + t * u[1]))
+        if best is None:
+            continue
+        _, c = best
+        new[i] = Seg(c, s.p1, s.t, s.kind) if k == 0 else Seg(s.p0, c, s.t, s.kind)
+        n_closed += 1
+    return new, n_closed
+
+
 class GraphBuilder:
     """Mutable node/wall graph with merge, spur and component clean-up."""
 

@@ -31,6 +31,7 @@ from .graph import (
     GraphBuilder,
     Seg,
     attach_openings,
+    close_free_ends,
     find_rooms,
     label_rooms,
     node_segments,
@@ -191,8 +192,18 @@ def _run(
     n_loose, len_loose = gb.prune_components()
     gb.merge_collinear()
     nodes, walls = gb.finish()
+    n_closed = 0
+    if prm.close_ray_m > 0:
+        segs, n_closed = close_free_ends(_segs_of(nodes, walls), prm)
+        if n_closed:
+            segs = node_segments(segs, eps=prm.node_tol_m / 2)
+            gb = GraphBuilder(segs, prm)
+    gb.merge_collinear()
+    nodes, walls = gb.finish()
     if n_spurs:
         issues.append(f"Removed {n_spurs} short wall stub(s) sticking out of junctions.")
+    if n_closed:
+        issues.append(f"Joined {n_closed} loose wall end(s) to the nearest wall.")
     if n_loose:
         issues.append(
             f"Dropped {n_loose} loose wall piece(s) ({len_loose:.1f} m in total) that are not "
@@ -232,6 +243,11 @@ def _run(
     _room_closure_vs_segmentation(report, graph, seg, frame, prm)
     graph.report = report
     return graph
+
+
+def _segs_of(nodes, walls) -> list[Seg]:
+    pos = {n.id: (n.x, n.y) for n in nodes}
+    return [Seg(pos[w.start], pos[w.end], w.thickness_m, w.kind) for w in walls]
 
 
 def _dims_m(ocr: OcrAnnotations, frame: Frame) -> list[DimM]:

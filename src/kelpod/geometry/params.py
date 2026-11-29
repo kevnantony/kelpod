@@ -54,6 +54,12 @@ class GeometryParams:
     node_tol_m: float = 0.01
     spur_len_m: float = 0.35
     """Dangling stubs shorter than this hanging off a junction are removed."""
+    close_node_m: float = 0.40
+    """A dangling wall end within this distance of another wall end or wall joins it."""
+    close_ray_m: float = 3.0
+    """A dangling wall end is extended along its own direction to the first wall it meets within
+    this distance (open-plan partitions, door gaps the segmentation cut into the wall), so that
+    rooms close. Free ends farther from any wall stay free and are reported."""
     min_component_share: float = 0.25
     """Wall groups without a loop and shorter than this share of the main group are dropped."""
 
