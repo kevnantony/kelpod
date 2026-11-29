@@ -3,6 +3,15 @@
 Read `KELPOD_CONTEXT.md`, `CLAUDE.md` and `docs/ARCHITECTURE.md` first. Work on branch
 `claude/kelpod-mvp-fa1abc`; commit and push about once an hour; `main` only by promotion (`docs/EVAL_PROTOCOL.md`).
 
+## NOW (Kevin, 2026-11-29 02:40 CET): start experiment D in parallel
+
+Start experiment D (section "D. Experiment: a vision-language model reads the plan" below) **now**,
+while the locked gate for `exp/learned-v2` (job 130694) runs; do not wait for the promotion. Give it
+its own worktree `~/kelpod-wt/vlm-reader` (branch `exp/vlm-reader`, from main) and one subagent.
+It mostly calls the KISSKI API (key and 200-requests/day budget: see section D), so it needs no
+GPU and at most a small CPU job; the agent job stays small. Keep handling the gate result as
+planned when it lands.
+
 ## PAUSED by Kevin on 2026-11-25 (~17:30 CET)
 
 Kelpod is paused to free the agent and the GPUs for another project. The stop flag `.agent-stop`
