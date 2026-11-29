@@ -67,3 +67,11 @@ and never committed. Licence, author, source link and hash for each page are lis
 | Historic building plans on Wikimedia Commons (Bonn Baugesuche, Magdeburg Eichamt, Leipzig Bauakten, München Hildebrandhaus, Berlin Villa Lehfeldt) | 9 pages | Public domain (PD-old); Villa Lehfeldt scan CC BY-SA 4.0 | per file in `sources.csv`; e.g. https://commons.wikimedia.org/wiki/Category:Floor_plans_of_buildings_in_Bonn |
 | Museum für Hamburgische Geschichte, plan collection (Landhaus Rücker), via Wikimedia Commons | 2 pages | CC BY-SA 3.0 DE | https://commons.wikimedia.org/wiki/Category:Images_from_the_Museum_für_Hamburgische_Geschichte_Pläne |
 | Wien Museum Online Sammlung (Otto Wagner, Karl Stigler, Hubert Gessner plans) | 5 pages | CC0 1.0 (credit the author and the Wien Museum, as the museum asks) | https://sammlung.wienmuseum.at |
+
+## Vision-language model (experiment D, `exp/vlm-reader`)
+
+| Component | What we use | Licence | Link |
+|---|---|---|---|
+| Gemma 4 31B instruction-tuned (`google/gemma-4-31B-it`) | Reads plans (room stamps, dimensions, overall size), through the KISSKI API and locally (fp8) for private plans | Apache-2.0 | https://huggingface.co/google/gemma-4-31B-it |
+| KISSKI / GWDG Chat AI API | Hosted inference for public plans only (OpenAI-compatible endpoint) | Academic service, GWDG terms of use | https://chat-ai.academiccloud.de |
+| vLLM | Local inference of Gemma 4 on the cluster | Apache-2.0 | https://github.com/vllm-project/vllm |
