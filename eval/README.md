@@ -146,6 +146,36 @@ python -m kelpod.evaluation.splits pending                       # (re)write pen
 
 Results go to `~/kelpod-runs/locked/<UTC time>_<branch>/` (`comparison.md`, `results.json`).
 
+### Phases and parallel runs (Slurm)
+
+A locked run has three phases; the single-process command above is plan + one local worker + merge.
+
+```bash
+S=scripts/locked_eval.py
+uv run python $S plan   --candidate WT --baseline WB --branch exp/x --run-dir D --shards N
+uv run python $S worker --run-dir D --shard K        # K = 0..N-1, on any node sharing D, WT, WB
+uv run python $S merge  --run-dir D                  # statistics, tables, decision, TEST_LOG line
+scripts/locked_eval_slurm.sh --shards 16 --cpus 16 -- <plan arguments>   # all three as Slurm jobs
+scripts/promotion_check.sh exp/x --slurm             # promotion run in parallel (default: serial)
+```
+
+- **plan** resolves run configs, checks manifests, checkpoint hashes and the budget, stages the
+  checkpoints, builds `fresh` once, and writes `D/plan.json` (all tasks, sealed with a digest).
+- **worker K** runs the tasks of shard K with the same pinned 1-core-per-plan runner and
+  input-only temp dir, and writes `D/shard-KKK.json` (raw per-plan results, node, job id). All
+  sides (baseline and candidate seeds) of one plan are in the same shard, interleaved as in the
+  serial run, so runtime comparisons stay paired on one node. Plans are dealt round-robin over shards.
+- **merge** refuses unless every shard file exists, is complete, belongs to this plan, and every
+  expected (split, plan, side) result exists exactly once (no missing, duplicate, unexpected or
+  misplaced rows; staged checkpoints still hashed correctly). Then the unchanged statistics.
+  It writes the budget/log line once (a second merge of the same run directory is refused) and
+  records the plan, shard-array and merge job ids in the TEST_LOG line.
+- The slurm script submits plan -> array (afterok) -> merge (afterok, `--kill-on-invalid-dep`) on the
+  `pascal` partition, no GPU, excluding the agent node (`LEVAL_EXCLUDE`), and waits for the merge.
+  The worktrees and `D` must be on a shared file system (`promotion_check.sh --slurm` puts its
+  worktrees under `~/kelpod-runs/promo-wt`). Quality metrics are the same as serial for every plan;
+  only runtimes differ with the node and its load. On a busy cluster the shards queue.
+
 ## Run config (`kelpod-run.toml`): learned backends and training seeds
 
 By default each worktree's pipeline runs `kelpod.pipeline.convert(plan.pdf, model.ifc)` with its

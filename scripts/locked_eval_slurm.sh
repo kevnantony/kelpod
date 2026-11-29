@@ -31,7 +31,7 @@ for a in "$@"; do [ "$prev" = "--branch" ] && BRANCH=$a; prev=$a; done
 [ -n "$RUN_DIR" ] || RUN_DIR="$HOME/kelpod-runs/locked/$(date -u +%Y%m%d-%H%M%S)_${BRANCH//\//-}"
 mkdir -p "$RUN_DIR/logs"
 LE=$(realpath "$LE")
-COMMON=(--partition=pascal --exclude=pascal-node02 --nodes=1 --ntasks=1 --chdir="$REPO"
+COMMON=(--partition=pascal --exclude="${LEVAL_EXCLUDE:-pascal-node02.l3s.intra}" --nodes=1 --ntasks=1 --chdir="$REPO"
         --kill-on-invalid-dep=yes --parsable)
 RUN="uv run --quiet python $LE"
 q() { printf '%q ' "$@"; }
