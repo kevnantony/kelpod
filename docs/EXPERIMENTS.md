@@ -94,8 +94,28 @@ Hypothesis, change, data, GPU hours (with justification), results, decision. App
     with tensor parallel and vLLM nightly cu129 (the driver supports CUDA 12.4).
   - Failed setup attempts: 130745-48, 130770-72, 130775, 130749 (CUDA 13 wheel); together under
     0.05 GPU-h.
-  - 130779 is queued (expected 1-2 GPU-h). Status: see below.
-- **Decision:** not promoted, and not a candidate in this form. The API adds ~50 s per plan and the
+  - The bf16 job 130779 (2 GPUs, ~5 h queue) was cancelled. 130790 ran instead on **one** A6000
+    with weights quantised to fp8 on load (Marlin W8A16; differs slightly from the API's bf16).
+    Expected 0.3-0.5 GPU-h; measured 0.2 GPU-h (5 min load + 6 x ~50 s). Failed attempts 130788
+    (KV cache at 16k context) and 130789 (FlashInfer sampler JIT needs nvcc) used about 0.15 GPU-h.
+  - Readings (prompt v1, all 6 parse):
+    - Tafel 71: 9 drawings found on the sheet, 10-11 room names.
+    - Villa: 12 rooms and 3 exterior spaces (Garten ...).
+    - Gundel: 5 rooms and 2 Altane (exterior).
+    - No overall size or scale value on any of them (the scale bars carry no numbers).
+  - **Pipeline, real, agent labels (room IoU at label scale; fit corrections ignored, so
+    approximate), main -> VLM (this worktree, flag off -> on, seed 1):**
+
+    | plan | rooms (label) | named rooms | room IoU | scale error | note |
+    |---|---|---|---|---|---|
+    | villa-garten-vorhof | 5 -> 8 (19) | 3 -> 7 | 0.20 -> 0.26 | -37 % both | the VLM stamps drive the closure search (5 -> 7 named rooms closed) |
+    | Tafel 71 | 0 -> 0 (13) | 0 -> 0 | 0.00 -> 0.00 | -91 % both | **crop failure**: the VLM's main-plan bbox kept 0 of 9 wall pieces |
+    | villa-gundel | 0 -> 0 (7) | 0 -> 0 | 0.00 -> 0.00 | -68 % both | no closed rooms to work with |
+
+    On the villa the VLM content matters: OCR read only 3 stamps there. The bbox crop is unsafe
+    with rough VLM positions and should be guarded (e.g. only when the crop keeps most CV walls).
+- **Decision:** not promoted, and not a candidate in this form. One real plan (villa) gains from the
+  VLM stamps. The API adds ~50 s per plan and the
   measured gain does not depend on the VLM. Follow-up idea, not built: `exp/stamp-closure-search`,
   the same search triggered by OCR stamps without the VLM, through the protocol. For real plans,
   wall detection is the bottleneck. The VLM reading is ready to use as a constraint once walls

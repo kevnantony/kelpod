@@ -9,8 +9,8 @@ MODEL = str(pathlib.Path.home() / "kelpod-models/gemma-4-31b-it")
 def main():
     gpu = torch.cuda.get_device_name(0) + f" x{torch.cuda.device_count()}"
     t0 = time.time()
-    llm = LLM(MODEL, tensor_parallel_size=torch.cuda.device_count(), dtype=__import__("os").environ.get("DTYPE","bfloat16"), max_model_len=16384, enforce_eager=bool(__import__("os").environ.get("EAGER")),
-              limit_mm_per_prompt={"image": 1}, gpu_memory_utilization=0.90)
+    llm = LLM(MODEL, tensor_parallel_size=torch.cuda.device_count(), dtype=__import__("os").environ.get("DTYPE","bfloat16"), max_model_len=int(__import__("os").environ.get("MAXLEN","16384")), enforce_eager=bool(__import__("os").environ.get("EAGER")),
+              limit_mm_per_prompt={"image": 1}, gpu_memory_utilization=0.92, quantization=__import__("os").environ.get("QUANT") or None)
     print("load s", time.time() - t0, flush=True)
     sp = SamplingParams(temperature=0, max_tokens=6000)
     for stem in ["bauernhaeuser-oberbayern-1900-tafel71", "villa-garten-vorhof", "villa-gundel-drempelgeschoss"]:
@@ -22,7 +22,7 @@ def main():
                                                  {"type": "text", "text": PROMPT}]}]
             t = time.time()
             o = llm.chat(msgs, sp)[0].outputs[0]
-            rec = dict(model="google/gemma-4-31B-it (local vLLM, "+__import__("os").environ.get("DTYPE","bfloat16")+")", variant=variant,
+            rec = dict(model="google/gemma-4-31B-it (local vLLM, "+__import__("os").environ.get("DTYPE","bfloat16")+(" "+__import__("os").environ.get("QUANT","") if __import__("os").environ.get("QUANT") else "")+")", variant=variant,
                        prompt_sha=hashlib.sha256(PROMPT.encode()).hexdigest(),
                        image_sha=hashlib.sha256(png).hexdigest(), text=o.text,
                        seconds=time.time() - t, gpu=gpu, finish_reason=o.finish_reason)
