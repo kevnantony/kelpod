@@ -9,7 +9,7 @@ See [KELPOD_CONTEXT.md](KELPOD_CONTEXT.md) for the product and
 <!-- status:start (kept current by the lead agent; see CLAUDE.md) -->
 ## Status
 
-_Last updated: 2026-11-29 17:46 CET. Numbers are synthetic unless marked "real"._
+_Last updated: 2026-11-30 08:45 CET. Numbers are synthetic unless marked "real"._
 
 **Done**
 - **`baseline-v2` on `main` (29 Nov):** loose wall ends are now closed when that closes a room.
@@ -26,10 +26,14 @@ _Last updated: 2026-11-29 17:46 CET. Numbers are synthetic unless marked "real".
   meets it (please review).
 
 **Doing now**
-- `eval/parallel-locked`: run the locked evaluation as one Slurm job per split and seed across free
-  nodes (about 1 h instead of 4-5 h), with identical numbers.
-- Experiment D (a vision-language model reads the plan) runs in its own agent job
-  (`exp/vlm-reader`). It will be reviewed when it reports.
+- Fixing two evaluation bugs found while gating `exp/historic-v3` (historic plans on top of
+  baseline-v2):
+  - the parallel gate printed "PASS" although no decision had been made;
+  - the scorer crashed on a new optional field in the candidate's results.
+
+  That result is invalid; nothing was merged. Real dev, 3 historic plans: Tafel 71 room IoU
+  0.00 -> 0.73 / 0.37, Gundel 0.04 -> 0.37 (real, agent labels).
+- Experiment D (vision-language reader) runs in its own agent job.
 
 **Questions for you**
 - **How should real-plan improvements be promoted?** `exp/historic-v2` clearly helps your real
