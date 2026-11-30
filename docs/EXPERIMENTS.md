@@ -69,6 +69,11 @@ Hypothesis, change, data, GPU hours (with justification), results, decision. App
   room IoU -0.007 / -0.001, edit cost +1 %; seed 1 flags room_count_error on fresh. Its gains are
   on real historic plans, which no frozen split contains. One locked run left; not rerun until the
   founders decide how real-plan gains are promoted (README question).
+- **2026-12-01: locked run 2 of 2 under rule b** (Kevin's decision; rule b merged in c8446cb):
+  no regression on test-synth-v2 / test-ood / fresh, and real-dev (6 items, agent labels) mean
+  room IoU must rise with no item worse. Branch re-merged with main (held-out v2, rule b, GT-hash
+  test fix); full pytest 457 passed. Gate as Slurm job with --slurm --rule-b (~4 h CPU shards on
+  pascal,volta,ampere).
 
 ## ood-geometry -> PROMOTED as baseline-v2 (2026-11-29)
 
