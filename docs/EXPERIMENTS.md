@@ -2,6 +2,41 @@
 
 Hypothesis, change, data, GPU hours (with justification), results, decision. Append only.
 
+## wall-faces (2026-11-30, branch exp/wall-faces, from main = baseline-v2)
+
+- **Hypothesis:** area is lost in geometry (wall thickness / faces), not in scale.
+- **Diagnosis (dev only; CPU jobs 132236-132269, 4 CPUs each, ~0.2-0.7 CPU-h per job, scripts in dev/wf_*.py):**
+  - val-resplan, 30 plans: total area error median -5.7 % (signed), 93 % of plans > 3 %. Parts:
+    (1) the GT definition: GT room polygons overlap the GT wall strips by a median 4.5 cm depth,
+    our rooms by 0.3 cm, so matched rooms are 5.2 cm "too small" by construction; (2) GT rooms
+    without a wall between them (open plan) are never separate predicted rooms: unmatched GT
+    rooms hold a median 14 % of the GT area, room count differs on 70 % of plans; (3) a real wall
+    thickness bias of +1.6 cm (median pred - GT; about 0.8 cm per side, about 0.8 % of area).
+    Only (3) is our error.
+  - Train-style synthetic dev plans, thickness snapping switched off: raw thickness bias +1.56 cm
+    (1.2 px at 200 dpi), identical for stroke scale 0.85 and 2.0: the vectoriser counted the
+    boundary pixel of the filled-polygon training masks as wall (`b - t + 1`). Snapping to the
+    standard classes hid it on the synthetic styles (standard thicknesses) but not on ResPlan
+    (arbitrary 20-30 cm walls) nor on thickness classes within tolerance.
+  - Stroke width alone (0.85, 1.3, 2.0; hatch spacing 1.3 / 2.4 mm; values that are not held-out
+    options, via a dev-script patch of the train options) does not move area (abs median 0.16-0.23 %).
+    Solid-filled walls (post-process: fill the generator wall mask, degrade 0) lose 1.09 % area,
+    close to the 1.1 % median on the held-out style; the +1.2 px bias is the main part.
+    Walls drawn 2 px heavier with solid fill (stroke growth outside the wall) reach -3.75 %
+    (correct-closed 0.17) and are not covered by the fix below.
+- **Fix:** `PostParams.edge_px = 1.0`: a band of n pixel rows is a wall of n - 1 pixels. Applies
+  to every plan, no per-dataset or per-style rule. Thickness snapping unchanged.
+- **Dev before -> after (24-30 plans each, median abs total area error / correct-closed):**
+  train style: 0.16 % -> 0.00 %; stroke 1.3: 0.16 % -> 0.00 % (cc 0.97 -> 0.97); stroke 2.0: 0.23 % ->
+  0.02 % (1.00); hatch 2.4: 0.16 % -> 0.00 %; unsnapped thickness bias +1.56 -> +0.30 cm;
+  solid fill: 1.09 % -> 0.30 % (0.96 -> 0.96); solid fill + 2 px heavier: 3.75 % -> 2.26 %
+  (0.17 -> 0.75); strokes thinned 1 px: 1.52 % -> 0.44 %; val-resplan 30: thickness bias +1.6 ->
+  +0.6 cm, total area error 5.7 % -> 5.2 % (rest is the GT definition above).
+- **Not done (ideas):** estimating the stroke width per page to correct faces of walls whose
+  ink grew outside the wall; dimension chains already fit faces vs centrelines in fit.py (both
+  modes are tried), so no change there.
+- **Val smoke:** see below / TEST_LOG.
+
 ## baseline-v2-diag (2026-11-30, branch exp/baseline-v2-diag = main, diagnostic locked run)
 
 - **Purpose:** baseline-v2 is closed on ~89 % but correct-closed on only 68-70 % of held-out-style
