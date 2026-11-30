@@ -5,6 +5,10 @@ Read `KELPOD_CONTEXT.md`, `CLAUDE.md` and `docs/ARCHITECTURE.md` first. Work on 
 
 ## NOW (Kevin, 2026-11-30 CET): collaborator docs for Arsha (do this next, docs only)
 
+**Covered by a separate docs agent job (Slurm `kelpod-docs`, job 131967, 2 CPUs, no GPU, started
+2026-11-30 on Kevin's request).** Main agent: do not start these documents yourself; check the
+branch `docs/collaborator-onboarding` only when Kevin asks.
+
 Kevin asked for three documents for his collaborator Arsha. Do the work yourself, on a new branch
 `docs/collaborator-onboarding` made from origin/main in its own worktree `~/kelpod-wt/onboarding`.
 Keep your other jobs running. Do not open a PR and do not merge; Kevin decides. Push the branch.
