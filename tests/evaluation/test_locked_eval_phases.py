@@ -272,13 +272,13 @@ def test_extra_candidate_field_is_scored_and_reported(tmp_path):
     _run(ref, 1)
     assert le.merge_phase(ref, "-") == 0
     run = _make_plan(tmp_path, 1, "x")
-    _tweak_result(tmp_path, 0, lambda g: [r.update(exterior=False) for r in g["rooms"]])
+    _tweak_result(tmp_path, 0, lambda g: [r.update(zz_future_field=False) for r in g["rooms"]])
     _tweak_result(tmp_path, 1, lambda g: g.update(brand_new_top=1))
     _run(run, 1)
     assert le.merge_phase(run, "-") == 0
     res = json.loads((run / "results.json").read_text())
     note = [n for n in res["meta"]["notes"] if "dropped before scoring" in n]
-    assert len(note) == 1 and "rooms[].exterior" in note[0] and "brand_new_top" in note[0]
+    assert len(note) == 1 and "rooms[].zz_future_field" in note[0] and "brand_new_top" in note[0]
     # only the plans with extras differ in rows; every panel is as scored without the extra fields
     a, b = _quality(ref), _quality(run)
     assert a == b
