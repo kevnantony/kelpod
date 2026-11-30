@@ -2,18 +2,21 @@
 # Integrity gate for promoting a branch into main (docs/EVAL_PROTOCOL.md §4, §6).
 #   scripts/promotion_check.sh exp/<name>            integrity checks, then locked evaluation
 #   scripts/promotion_check.sh exp/<name> --no-eval  integrity checks only
+#   scripts/promotion_check.sh exp/<name> --slurm    same, locked evaluation in parallel on the
+#                                                    pascal nodes (scripts/locked_eval_slurm.sh)
 # The locked evaluation is scripts/locked_eval.py (built on an eval/* branch; see the protocol).
 # Exit 0 = may be promoted; anything else = do not merge.
 set -u
-CAND=${1:?usage: promotion_check.sh <branch> [--no-eval]}
+CAND=${1:?usage: promotion_check.sh <branch> [--no-eval|--slurm]}
 MODE=${2:-}
+SLURM=0; [ "$MODE" = "--slurm" ] && { SLURM=1; MODE=""; }
 REPO=$(cd "$(dirname "$0")/.." && pwd); cd "$REPO"
 fail=0; bad() { echo "FAIL: $*"; fail=1; }
 git fetch -q origin
 BASE=$(git rev-parse origin/main); HEADC=$(git rev-parse "$CAND") || exit 2
 MB=$(git merge-base "$BASE" "$HEADC")
 
-PROTECTED="src/kelpod/evaluation scripts/benchmark.py scripts/promotion_check.sh scripts/locked_eval.py docs/EVAL_PROTOCOL.md eval"
+PROTECTED="src/kelpod/evaluation scripts/benchmark.py scripts/promotion_check.sh scripts/locked_eval.py scripts/locked_eval_slurm.sh docs/EVAL_PROTOCOL.md eval"
 case "$CAND" in
   eval/*) echo "eval branch: protected paths may change; it must not touch pipeline code"
           git diff --name-only "$MB" "$HEADC" -- src/kelpod | grep -v '^src/kelpod/evaluation/' | grep -q . \
@@ -37,8 +40,10 @@ deleted_tests=$(git diff --diff-filter=D --name-only "$MB" "$HEADC" -- tests)
 [ -n "$deleted_tests" ] && bad "test files deleted: $deleted_tests"
 
 # Test count and test result, in a clean worktree of the candidate.
-WT=$(mktemp -d); git worktree add -q --detach "$WT" "$HEADC"
-WB=$(mktemp -d); git worktree add -q --detach "$WB" "$BASE"
+# --slurm: the worktrees must be on the shared file system (the shards run on other nodes)
+if [ $SLURM -eq 1 ]; then TMPD="$HOME/kelpod-runs/promo-wt"; mkdir -p "$TMPD"; else TMPD=${TMPDIR:-/tmp}; fi
+WT=$(mktemp -d -p "$TMPD"); git worktree add -q --detach "$WT" "$HEADC"
+WB=$(mktemp -d -p "$TMPD"); git worktree add -q --detach "$WB" "$BASE"
 count() { (cd "$1" && uv run --quiet pytest --collect-only -q 2>/dev/null | grep -oE '^[0-9]+ tests? collected' | grep -oE '^[0-9]+'); }
 nc=$(count "$WT"); nb=$(count "$WB")
 echo "tests collected: candidate=${nc:-?} main=${nb:-?}"
@@ -54,8 +59,13 @@ if [ $fail -eq 0 ] && [ "$MODE" != "--no-eval" ]; then
   if [ -f "$WT/scripts/locked_eval.py" ]; then
     n=$(grep -c "| $CAND |" eval/TEST_LOG.md 2>/dev/null); n=${n:-0}  # grep -c prints 0 itself when nothing matches
     [ "$n" -ge 2 ] && bad "locked-run budget used up for $CAND (2 per branch)"
-    [ $fail -eq 0 ] && { (cd "$REPO" && uv run --quiet python "$WT/scripts/locked_eval.py" \
-        --candidate "$WT" --baseline "$WB" --branch "$CAND" --log eval/TEST_LOG.md) || bad "promotion rule not met"; }
+    if [ $fail -eq 0 ] && [ $SLURM -eq 1 ]; then
+      (cd "$REPO" && "$REPO/scripts/locked_eval_slurm.sh" --script "$WT/scripts/locked_eval.py" -- \
+        --candidate "$WT" --baseline "$WB" --branch "$CAND" --log "$REPO/eval/TEST_LOG.md") || bad "promotion rule not met"
+    elif [ $fail -eq 0 ]; then
+      (cd "$REPO" && uv run --quiet python "$WT/scripts/locked_eval.py" \
+        --candidate "$WT" --baseline "$WB" --branch "$CAND" --log eval/TEST_LOG.md) || bad "promotion rule not met"
+    fi
   else
     bad "scripts/locked_eval.py does not exist yet: build it on an eval/* branch first"
   fi
