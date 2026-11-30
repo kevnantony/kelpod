@@ -3,7 +3,7 @@
 # synthetic pages (~/kelpod-data/train/synth_diff, labels unchanged, alignment-filtered) added to
 # the learned-v1 mix. Generated images are training data only; the model sees real scans only at
 # inference. Resumes from <out>/ckpt.pth on requeue (checkpoint every --eval-every iterations).
-#   sbatch --export=ALL,SEED=1 scripts/exp_e/step2_train.sbatch
+#   SEED=1 [MIX=a:0.5,b:0.5] sbatch --export=ALL scripts/exp_e/step2_train.sbatch  (env, not --export=: it splits on commas)
 # Sizing: learned-v1 took 1.65-1.86 GPU-h for 40k iterations x batch 16 on an A6000; this is a
 # fine-tune of ITERS (default 12k) -> expected ~0.6 GPU-h per seed.
 #SBATCH -J expe-train

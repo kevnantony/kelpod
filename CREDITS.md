@@ -52,6 +52,14 @@ Used by the learned segmentation backend (`training/`, `src/kelpod/segment/learn
 | svgpathtools | MIT | https://github.com/mathandy/svgpathtools |
 | gdown | MIT | https://github.com/wkentaro/gdown |
 
+### Restoration probe (experiment E step 0, `src/kelpod/restore/`)
+
+| Project | What we use | Licence | Link |
+|---|---|---|---|
+| Real-ESRGAN (`RealESRGAN_x4plus.pth`, `RealESRGAN_x4plus_anime_6B.pth`, release weights) | x4 super-resolution before segmentation (probe only; weights in `~/kelpod-models/restore/`, not in git) | BSD-3-Clause | https://github.com/xinntao/Real-ESRGAN |
+| BasicSR (RRDBNet architecture, re-implemented for inference in `src/kelpod/restore/rrdbnet.py`) | network definition | Apache-2.0 | https://github.com/XPixelGroup/BasicSR |
+| OpenCV (non-local means, adaptive threshold, morphology, unsharp) | classical restorers | Apache-2.0 | https://opencv.org |
+
 ## Real plan sources
 
 Real floor-plan scans for the real-scan benchmark (RealBench-DE dev set and the sealed test-real
@@ -75,3 +83,15 @@ and never committed. Licence, author, source link and hash for each page are lis
 | Gemma 4 31B instruction-tuned (`google/gemma-4-31B-it`) | Reads plans (room stamps, dimensions, overall size), through the KISSKI API and locally (fp8) for private plans | Apache-2.0 | https://huggingface.co/google/gemma-4-31B-it |
 | KISSKI / GWDG Chat AI API | Hosted inference for public plans only (OpenAI-compatible endpoint) | Academic service, GWDG terms of use | https://chat-ai.academiccloud.de |
 | vLLM | Local inference of Gemma 4 on the cluster | Apache-2.0 | https://github.com/vllm-project/vllm |
+
+## Diffusion restyling of synthetic training pages (experiment E step 2, `exp/restore-read-verify`)
+
+Training data only; no generated image is ever used at inference or shipped in a model input.
+
+| Component | What we use | Licence | Link |
+|---|---|---|---|
+| Stable Diffusion v1.5 | img2img backbone (fp16) | CreativeML OpenRAIL-M | https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5 |
+| ControlNet v1.1 lineart (`lllyasviel/control_v11p_sd15_lineart`) | keeps the line geometry of the synthetic page | CreativeML OpenRAIL-M | https://huggingface.co/lllyasviel/control_v11p_sd15_lineart |
+| IP-Adapter SD1.5 (`h94/IP-Adapter`) | appearance from a real public scan (style reference) | Apache-2.0 | https://huggingface.co/h94/IP-Adapter |
+| diffusers | pipeline code | Apache-2.0 | https://github.com/huggingface/diffusers |
+| Style references: 59 LABW Staatsarchiv Ludwigsburg K 412 IV scans (`labw-commons/preview-fl`), via Wikimedia Commons | IP-Adapter references; reserved for this, excluded from test-real | CC BY 4.0 | https://commons.wikimedia.org/wiki/Category:Staatsarchiv_Ludwigsburg_Findbuch_K_412_IV |
