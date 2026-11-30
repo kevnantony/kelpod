@@ -95,3 +95,10 @@ Training data only; no generated image is ever used at inference or shipped in a
 | IP-Adapter SD1.5 (`h94/IP-Adapter`) | appearance from a real public scan (style reference) | Apache-2.0 | https://huggingface.co/h94/IP-Adapter |
 | diffusers | pipeline code | Apache-2.0 | https://github.com/huggingface/diffusers |
 | Style references: 59 LABW Staatsarchiv Ludwigsburg K 412 IV scans (`labw-commons/preview-fl`), via Wikimedia Commons | IP-Adapter references; reserved for this, excluded from test-real | CC BY 4.0 | https://commons.wikimedia.org/wiki/Category:Staatsarchiv_Ludwigsburg_Findbuch_K_412_IV |
+
+## Test-real tooling (experiment E step 3, `scripts/exp_e/step3_*`)
+
+| Project | What we use | Licence | Link |
+|---|---|---|---|
+| CVAT (Computer Vision Annotation Tool) | correction tool for test-real; we only write/read its "CVAT for images 1.1" XML and a label constructor JSON, no server code is included or installed here | MIT | https://github.com/cvat-ai/cvat, format: https://docs.cvat.ai/docs/dataset_management/formats/format-cvat/ |
+| Candidate pages for test-real (Wikimedia Commons / LABW Staatsarchiv Ludwigsburg, Landesarchiv Berlin, Wien Museum) | page list with licence per page in `docs/exp-e/test-real-candidates.csv`; images stay outside the repo | CC BY 4.0, PD, CC0 and others, per page in that file | see the real plan sources above |

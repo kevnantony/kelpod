@@ -21,6 +21,8 @@ def convert(
     ocr_backend: str = "rapidocr",
     segment_backend: str | None = None,
     vlm: bool | None = None,
+    restore: str | Path | None = None,
+    dimfirst: bool | None = None,
 ) -> PipelineResult:
     """Convert one floor-plan scan to a closed IFC model (one page = one storey for now).
 
@@ -29,9 +31,21 @@ def convert(
     with :class:`kelpod.runconfig.CheckpointError` if there is none (no silent fallback);
     pass ``segment_backend="classical"`` to use the OpenCV baseline.
 
+    ``restore`` (experiment E step 0, default off; env ``KELPOD_RESTORE`` / ``KELPOD_RESTORE_IMAGE``):
+    a classical method name or a restored gray image; only segmentation sees the restored page,
+    OCR/geometry keep the original, and the ink support of every found wall is checked
+    (:func:`kelpod.restore.ink_support`).
+
     ``vlm`` (experiment D, default off; ``None`` reads ``KELPOD_VLM=1``): a vision-language model
     reads the plan (:mod:`kelpod.vlm`) and its reading constrains the geometry step."""
     import os
+
+    if dimfirst or (dimfirst is None and os.environ.get("KELPOD_DIMFIRST") == "1"):
+        # experiment E step 1 (default off): dimensions-first candidates, own segmenters/seeds
+        from kelpod.dimfirst import convert as _dimfirst
+
+        return _dimfirst(source, output, schema=schema, dpi=dpi, plan_scale=plan_scale,
+                         storey_height_m=storey_height_m, page_index=page_index)
 
     from kelpod.runconfig import default_segment_backend, resolve_checkpoint
 
@@ -50,7 +64,22 @@ def convert(
 
     pages = timed("clean", clean.run, source, dpi=dpi, plan_scale=plan_scale)
     page = pages[page_index]
-    seg = timed("segment", segmenter.segment, page)
+    restore = restore or os.environ.get("KELPOD_RESTORE_IMAGE") or os.environ.get("KELPOD_RESTORE")
+    if restore:  # experiment E step 0: segment a restored page, everything else uses the original
+        from kelpod import restore as _restore
+
+        seg_page = timed("restore", _restore.restored_page, page, restore)
+        seg = timed("segment", segmenter.segment, seg_page)
+        _restore.LAST.clear()
+        _restore.LAST.update(_restore.ink_support(seg.walls, page.ink))
+        seg.notes.append(f"restored page used for segmentation ({restore}); support {_restore.LAST}"[:300])
+    else:
+        seg = timed("segment", segmenter.segment, page)
+        if os.environ.get("KELPOD_SUPPORT") == "1":  # calibration: support of the raw walls
+            from kelpod import restore as _restore
+
+            _restore.LAST.clear()
+            _restore.LAST.update(_restore.ink_support(seg.walls, page.ink))
     ann = timed("ocr", ocr.run, page, backend=ocr_backend)
     hints = None
     if vlm or (vlm is None and os.environ.get("KELPOD_VLM") == "1"):
