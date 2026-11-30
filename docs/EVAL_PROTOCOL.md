@@ -121,6 +121,8 @@ version.
 - `eval/TEST_LOG.md`: one line per locked run. It records the date, branch, commit, splits, headline
   Δ with its CI, pass/fail, and the job ID. Lines are never edited or deleted. `promotion_check.sh`
   writes them.
+- Reports also contain diagnostic aggregates (failure reasons of correct-closed, scale-source mix,
+  area/scale error distributions; `eval/README.md`). They are reported only: no rule change.
 - `docs/EXPERIMENTS.md`: hypothesis, change, data, GPU hours and their justification, val results,
   locked results, and the decision.
 - Tags `baseline-vN` on `main`, each with the full comparison table in the tag message.

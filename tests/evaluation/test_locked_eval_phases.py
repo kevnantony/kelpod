@@ -295,3 +295,70 @@ def test_invalid_result_is_a_per_plan_crash(tmp_path):
     bad = rows[("i2", "cand0")]
     assert bad["panel"]["crash"] == 1.0 and "invalid result" in bad["error"]
     assert rows[("i1", "cand0")]["panel"]["crash"] == 0.0
+
+
+def test_report_has_diagnostic_aggregates(tmp_path):
+    """The report gets a diagnostic section (cand = GT graph, base = crash); numbers are shares,
+    nothing per plan, and removing the diagnostics from the rows changes no other number."""
+    run = _make_plan(tmp_path, 2, "diag")
+    _run(run, 2)
+    assert le.merge_phase(run, "-") == 0
+    res = json.loads((run / "results.json").read_text())
+    d = res["diagnostics"]["cand0"]["val-fake"]
+    assert d["base"]["fail_any"]["crash"] == 1.0
+    assert d["base"]["fail_correct_closed"] == 1.0
+    assert d["cand"]["fail_any"]["crash"] == 1.0  # the fake run writes no IFC: ifc_fail
+    assert d["cand"]["fail_only"]["crash"] == 1.0
+    assert d["base"]["scale_source"]["no result"] == 1.0
+    assert d["cand"]["fail_correct_closed"] == 0.0
+    assert d["cand"]["scale_source"]["plan_scale"] == 1.0
+    assert d["cand"]["scale_error"]["median"] == 0.0
+    assert d["cand"]["area_bins"]["<1%"] == 1.0
+    assert d["delta"]["fail_any"]["not_closed"] == -1.0
+    md = (run / "comparison.md").read_text()
+    assert "diagnostic aggregates (reported only" in md
+    assert "fails ONLY: room count mismatch" in md
+    assert "i0" not in md.split("diagnostic aggregates")[1]  # no per-plan listing
+    # old shard results without diagnostic fields: section says so, other numbers identical
+    old = _make_plan(tmp_path, 2, "old")
+    _run(old, 2)
+    for k in range(2):
+        p = le.shard_path(old, k)
+        sh = json.loads(p.read_text())
+        for r in sh["rows"]:
+            r.pop("diag")
+        p.write_text(json.dumps(sh))
+    assert le.merge_phase(old, "-") == 0
+    assert "not available" in (old / "comparison.md").read_text()
+    assert _quality(old) == _quality(run)
+    assert res["deltas"] == json.loads((old / "results.json").read_text())["deltas"]
+
+
+def test_failure_reasons_are_separated():
+    from kelpod.evaluation.diagnostics import failed_conditions, side_aggregate
+
+    ok = {
+        "closed": 1.0,
+        "room_count_error": 0.0,
+        "total_area_error": 0.01,
+        "crash": 0.0,
+        "ifc_fail": 0.0,
+    }
+    area = dict(ok, total_area_error=0.05)
+    iou = dict(ok)
+    both = dict(ok, closed=0.0, room_count_error=0.25)
+    assert failed_conditions(ok, {"min_iou": 0.9}) == set()
+    assert failed_conditions(area, {"min_iou": 0.9}) == {"total_area"}
+    assert failed_conditions(iou, {"min_iou": 0.8}) == {"room_iou"}
+    assert failed_conditions(both, {"min_iou": 0.9}) == {"not_closed", "room_count"}
+    ok, area, both = (dict(p, correct_closed=c) for p, c in ((ok, 1.0), (area, 0.0), (both, 0.0)))
+    agg = side_aggregate(
+        [(ok, {"min_iou": 0.9}), (area, {"min_iou": 0.9}), (both, {"min_iou": 0.9})]
+    )
+    assert agg["fail_any"]["total_area"] == pytest.approx(1 / 3)
+    assert agg["fail_only"]["total_area"] == pytest.approx(1 / 3)
+    assert agg["fail_only"]["not_closed"] == 0.0 and agg["fail_any"]["not_closed"] == pytest.approx(
+        1 / 3
+    )
+    assert agg["fail_correct_closed"] == pytest.approx(2 / 3)
+    assert side_aggregate([(ok, None)]) is None
