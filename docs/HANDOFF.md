@@ -3,6 +3,40 @@
 Read `KELPOD_CONTEXT.md`, `CLAUDE.md` and `docs/ARCHITECTURE.md` first. Work on branch
 `claude/kelpod-mvp-fa1abc`; commit and push about once an hour; `main` only by promotion (`docs/EVAL_PROTOCOL.md`).
 
+## NOW (Kevin, 2026-11-30 CET): collaborator docs for Arsha (do this next, docs only)
+
+Kevin asked for three documents for his collaborator Arsha. Do the work yourself, on a new branch
+`docs/collaborator-onboarding` made from origin/main in its own worktree `~/kelpod-wt/onboarding`.
+Keep your other jobs running. Do not open a PR and do not merge; Kevin decides. Push the branch.
+
+1. `AGENTS.md` at the repo root: rules for any coding agent or human who contributes, in plain
+   words. Cover: what the repo is and what is current (presentation/ and KELPOD_CONTEXT.md,
+   src/kelpod, deploy/streamlit, docs/); what to read first (KELPOD_CONTEXT.md, CLAUDE.md,
+   docs/HANDOFF.md, docs/EVAL_PROTOCOL.md); branch rules (main only by promotion, exp/<name> in its
+   own worktree, eval changes on eval/*, never weaken the evaluation); cluster rules (Slurm, justify
+   each job in docs/EXPERIMENTS.md, no polling); the README status block; licences and CREDITS.md;
+   privacy (no pilot customer name, no keys or tokens in any file, user plans not sent to external
+   APIs without consent). End with a "How Arsha contributes" checklist and an empty section
+   titled "Notes from Arsha" that she fills in.
+2. `docs/PROGRESS.md`: what has been done so far, in order, from the start to today. Every number
+   comes from docs/EXPERIMENTS.md, the eval logs or README status; if you cannot find a source for
+   a number, leave it out. Label each result **real** or **synthetic**. Include what failed
+   (learned-v2, the historic-v3 false PASS, the VLM reader's measured effect) and the current state
+   of main (baseline-v2). State ideas as ideas, never as results. List the open decisions Kevin
+   still has to make.
+3. `docs/SETUP.md`: what Kelpod is in plain language (a scanned German floor plan in, a closed IFC
+   model out, the pipeline steps), what is in the repo, and how a new person sets it up: uv, Python
+   3.12, install, tests, a sample conversion, where the learned weights come from (Hugging Face
+   kevinantony/kelpod-seg, checked against the sha256 in kelpod-run.toml), running the Streamlit
+   sandbox locally, and the known pitfalls (libGL on Linux needs packages.txt; /tmp is not shared
+   between Slurm nodes; secrets go in environment variables, never in files). Verify every command
+   you write down: run the setup from a fresh clone in your scratch directory, not on the cluster
+   login node, and write down only commands that actually worked.
+
+Also update the README status block in the same commit (CLAUDE.md rule), then push the branch and
+write Kevin a short report: branch name, the three files, what you ran to verify them, and anything
+you could not verify. Kevin will check it before anything goes to main.
+
 ## Experiment D runs in its own agent job (Kevin, 2026-11-29 15:00 CET)
 
 Experiment D (VLM reader, section D below) did not start from the main loop, so it now runs as a
