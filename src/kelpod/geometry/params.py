@@ -50,8 +50,8 @@ class GeometryParams:
 
     # door gaps in solid walls (see doorgap.py)
     close_door_gaps: bool = True
-    door_gap_min_m: float = 0.55
-    door_gap_max_m: float = 1.30
+    door_gap_min_m: float = 0.70
+    door_gap_max_m: float = 1.10
     door_gap_max_candidates: int = 80
 
     # junctions
