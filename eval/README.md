@@ -151,7 +151,7 @@ aggregates", per split with baseline, candidate and Δ (candidate - baseline) ov
 plans: (1) the share of plans failing each correct-closed condition (not closed; some GT room IoU
 < 0.85; room count mismatch; total area error > 3 %; crash / IFC failure) and the share failing
 ONLY that condition; (2) the `scale_source` mix, the median / p90 / p99 of the total area error
-(capped at 100 %) and of the relative scale error (px/m, only where the GT scale is known, so
+(capped at 100 %) and of the relative scale error (metres per page height, so it is independent of the raster size; only where the GT scale is known, so
 not on CubiCasa5k), and the share of plans with area error < 1 %, 1-3 %, 3-10 %, > 10 %. They come
 from the per-plan rows the runner already has (`diag`: minimum room IoU, scale source, scale
 error; code in `src/kelpod/evaluation/diagnostics.py`), are aggregates only (no per-plan listing in

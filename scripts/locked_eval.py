@@ -333,7 +333,9 @@ def diagnostic_row(pred, gt, scoring: str | None, diag: dict) -> dict:
     if pred is not None:
         out["scale_source"] = str(getattr(pred.scale_source, "value", pred.scale_source))
         if scoring != "scale-free" and gt.m_per_px:
-            out["scale_err"] = abs(pred.m_per_px / gt.m_per_px - 1.0)
+            # pred and GT may be rasterised at different sizes: compare the physical page height
+            gt_h, pr_h = gt.m_per_px * gt.image_height_px, pred.m_per_px * pred.image_height_px
+            out["scale_err"] = abs(pr_h / gt_h - 1.0)
     return out
 
 
