@@ -5,6 +5,7 @@ IFC 2x3 / IFC4 models that energy software such as HottCAD can import.
 
 See [KELPOD_CONTEXT.md](KELPOD_CONTEXT.md) for the product and
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the pipeline.
+Which branch is what (start from `origin/main`): [docs/BRANCHES.md](docs/BRANCHES.md).
 
 <!-- status:start (kept current by the lead agent; see CLAUDE.md) -->
 ## Status
