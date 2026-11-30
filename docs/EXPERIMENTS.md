@@ -11,6 +11,15 @@ Hypothesis, change, data, GPU hours (with justification), results, decision. App
 - **Run:** main vs main through promotion_check.sh --slurm (logged in TEST_LOG like every locked
   run; it fails rule 2 by design). No per-item inspection. CPU only: ~4000 runs, shards on
   pascal,volta,ampere (~60-70 CPU-h).
+- **Result (Slurm 132206, aggregates only; FAIL by design, identical code Δ correct-closed
+  +0.1 pp):** test-synth (held-out style): correct-closed fails for 32.7 %; per condition not closed
+  11.3 %, a room IoU < 0.85 19.0 %, room count 9.0 %, **total area error > 3 % 25.0 %**; failing
+  ONLY on area: 11.7 % (largest single cause). Scale error median 0.1 % (p90 0.6 %), but total
+  area error median 1.1 % (dev 0.2 %), 3-10 %: 19.7 %, > 10 %: 5.3 %. scale_source dimensions
+  92 %, plan_scale 6 %. test-ood-resplan: area error > 3 % on 98.7 % (median 6.3 %), scale error
+  median 0.0 %. **Conclusion:** area is lost in geometry (wall faces / thickness / room polygons),
+  not in scale; likely heavier line weights or fills make walls measure thicker. Next:
+  exp/wall-faces.
 
 ## scale-robust (2026-11-30, branch exp/scale-robust, hypothesis refuted, closed)
 
