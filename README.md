@@ -10,58 +10,42 @@ Which branch is what (start from `origin/main`): [docs/BRANCHES.md](docs/BRANCHE
 <!-- status:start (kept current by the lead agent; see CLAUDE.md) -->
 ## Status
 
-_Last updated: 2026-11-30 16:05 CET. Numbers are synthetic unless marked "real"._
+_Last updated: 2026-11-30 23:52 CET. Numbers are synthetic unless marked "real"._
 
 **Done**
-- **`baseline-v2` on `main` (29 Nov):** loose wall ends are now closed when that closes a room.
-  Locked run on held-out splits, worse of 2 seeds:
-  - plans closed and correct: held-out style 54 % -> 63 %, fresh plans 61 % -> 69 %;
-  - expert edits per plan: -13 to -21 %;
-  - room IoU on Swiss Dwellings / ResPlan / CubiCasa5k: +0.06 to +0.08.
+- `main` = **`baseline-v2`** (29 Nov): the learned segmenter, plus closing of loose wall ends
+  where that closes a room. On the held-out synthetic test style, plans closed and correct:
+  54 % -> 63 %.
+- Diagnosis (aggregates of a locked run): on the held-out style the scale is right (median error
+  0.1 %), but floor area is lost in the wall geometry. Area error above 3 % is the only reason for
+  failure on 12 % of plans.
+- Evaluation fixes:
+  - parallel locked runs on pascal, volta and ampere;
+  - no PASS without a decision;
+  - new result fields no longer crash scoring;
+  - diagnostic aggregates in the report.
 
-  Plans from those three datasets still almost never come out fully closed and correct.
-- `baseline-v1` (25 Nov): the learned segmenter became the default (30 % -> 60 % on held-out
-  synthetic plans).
-- `exp/learned-v2` (wider training styles): failed its locked run, not promoted.
-- Evaluation fixes: run-budget count; the absolute runtime limit applies only where the baseline
-  meets it (please review).
-- Collaborator docs on `main` (docs only, no code or evaluation change):
-  `AGENTS.md` (contribution rules), `docs/PROGRESS.md` (what has been done, with real or synthetic
-  labels) and `docs/SETUP.md`. Every command in SETUP.md was run from a fresh clone; the
-  non-slow tests passed there (384 passed, 1 skipped).
+**Doing now** (Kevin's decisions of 30 Nov)
+- `eval/retire-heldout-v1`: retire the held-out test style with solid and cross-hatched walls, so
+  training may use them; define and freeze a new held-out style; then re-baseline `main` on it.
+- `eval/real-plan-rule`: promotion rule (b):
+  - no regression on the synthetic and dataset test splits;
+  - better on the 5 real dev plans, with none worse;
+  - agent-made labels for now, until test-real has 40 human-checked pages.
 
-**Doing now**
-- `exp/historic-v3` (historic plans on top of baseline-v2) **failed** its valid locked run.
-  - It is neutral on the synthetic and dataset test splits (+0.3 pp, within noise).
-  - Its gains are on your real historic plans (real, agent labels): Tafel 71 room IoU 0.00 -> 0.73
-    and 0.00 -> 0.37, Gundel 0.04 -> 0.37.
-  - The protocol cannot see real plans yet, so it stays unmerged. **This is now the main
-    blocker:** see the first question below.
-- Evaluation fixes merged today:
-  - the gate can no longer report PASS without a decision;
-  - new optional result fields no longer crash scoring;
-  - evaluation shards now also run on the volta and ampere CPUs.
-- Experiment D (vision-language reader) runs in its own agent job.
+  `exp/historic-v3` then gets its last locked run under rule (b).
+- `exp/wall-faces`: make wall thickness and face positions independent of line weight, to stop
+  the area loss.
+- Experiment D (vision-language reader) and experiment E (restore, read, verify) run in their own
+  agent jobs.
 
 **Questions for you**
-- **How should real-plan improvements be promoted?** `exp/historic-v2` clearly helps your real
-  plans and is neutral on synthetic plans. The protocol only rewards gains on test splits, and there
-  is no real-plan test split yet; it needs at least 40 pages annotated by people. Options:
-  - (a) you or the pilot annotate real pages, so test-real can exist;
-  - (b) allow merging changes that pass "no regression" on synthetic plans and improve the real dev
-    plans.
-
-  Until you decide, the branch stays unmerged.
-- **Conflict between the protocol and historic plans.** The held-out synthetic test style uses solid
-  (poché) walls and cross-hatching, so training may never use them. Your historic plans are drawn
-  exactly like that, so the learned segmenter is forbidden from learning the style it needs most.
-  Proposal: retire that test style (EVAL_PROTOCOL §7 allows rotating held-out sets), define a new
-  held-out style (e.g. other fonts and damage profiles), freeze a new test-synth, and allow solid
-  walls in training. That is an eval change: I would do it on an `eval/*` branch only with your OK.
-- May the model weights (98 MB) be published (GitHub release / Hugging Face, non-commercial note
-  because of CubiCasa5k)? Then the sandbox gets the learned segmenter.
-- The +25 % runtime rule: keep it, or rely only on "p95 under 180 s"?
-- Switch the Streamlit app to deploy from `main` (once).
+- The absolute runtime limit now applies only where the baseline meets it (Swiss storeys need
+  ~193 s). Please confirm.
+- Relative tolerances in rule 3 also flag changes on near-zero errors (e.g. exterior length error
+  0.0001 -> 0.0002). Keep that, or add an absolute floor? Not changed by the agent.
+- May the model weights be published (non-commercial note, CubiCasa5k)? Should Streamlit deploy
+  from `main`?
 <!-- status:end -->
 
 ```bash

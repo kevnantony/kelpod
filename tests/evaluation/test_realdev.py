@@ -282,3 +282,16 @@ def test_metric_sets_do_not_clash():
     assert not set(realdev.REALDEV_METRICS) - {"room_iou", "room_iou_free", "closure", "scale_error",
         "pred_rooms", "gt_rooms", "ifc_fail", "crash", "runtime_s", "room_count_error"}  # fmt: skip
     assert "room_iou" in METRICS
+
+
+def test_rule_b_covers_test_synth_v2_and_skips_the_retired_split(tmp_path):
+    mk = lambda name, status: {  # noqa: E731
+        "split": name, "status": status, "family": "test-synth", "kind": "synth",
+        "data_dir": str(tmp_path), "items": [],
+    }  # fmt: skip
+    rd = {"split": "real-dev", "status": "frozen", "family": "real-dev", "kind": "real-labelled",
+          "data_dir": str(tmp_path), "items": []}  # fmt: skip
+    manifests = {"test-synth": mk("test-synth", "retired"),
+                 "test-synth-v2": mk("test-synth-v2", "frozen"), "real-dev": rd}  # fmt: skip
+    names = [s["split"] for s in le.available_splits(manifests, None, "b")[0]]
+    assert "test-synth-v2" in names and "real-dev" in names and "test-synth" not in names

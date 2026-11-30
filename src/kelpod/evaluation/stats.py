@@ -20,7 +20,7 @@ P95_LIMIT_S = 180.0
 GAIN_CC_PP = 0.03  # +3 pp correct-closed
 GAIN_EDIT_REL = -0.10  # -10 % edit cost
 GAIN_IOU = 0.02  # +0.02 room IoU
-GENERALISATION_SPLITS = ("test-synth", "test-ood", "fresh")
+GENERALISATION_SPLITS = ("test-synth", "test-synth-v2", "test-ood", "fresh")
 REALDEV_FAMILY = "real-dev"
 REALDEV_EPS = 0.005
 """Rule b: the largest per-item drop in room IoU or closure that still counts as "not worse", and
@@ -210,7 +210,7 @@ def decide(
 
     ``deltas[split][metric]``; ``kinds[split][metric] = (direction, kind)``; ``primary`` is the
     key of the pooled primary split in ``deltas``; ``families[split]`` maps each split to
-    ``test-synth``, ``test-ood``, ``fresh``, ``test-real`` or ``val`` (rule 4).
+    ``test-synth``, ``test-synth-v2``, ``test-ood``, ``fresh``, ``test-real`` or ``val`` (rule 4).
     """
     dec = Decision(promotion_rule="b" if rule_b is not None else "default")
     ok, detail, criterion = gain_on_primary(deltas.get(primary, {}))

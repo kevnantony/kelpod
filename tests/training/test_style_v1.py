@@ -1,5 +1,6 @@
 """learned-v1 training-style sampler: it must never produce an option that the generator flags as
-held out for test-synth / fresh (``kelpod.evaluation.synth.styles``, docs/EVAL_PROTOCOL.md §2)."""
+held out for test-synth-v2 / fresh (``kelpod.evaluation.synth.styles``, docs/EVAL_PROTOCOL.md §2).
+The retired v1 held-out options (solid / cross hatching, ...) are no longer forbidden."""
 
 from __future__ import annotations
 
@@ -22,7 +23,8 @@ from kelpod_train import style_v1 as V  # noqa: E402
 def _heldout():
     return {
         "font_specs": {o.spec for o in S.FONTS.values() if o.heldout and o.spec},
-        "hatch_patterns": {o.pattern for o in S.HATCHES.values() if o.heldout},
+        "hatch_names": {n for n, o in S.HATCHES.items() if o.heldout},
+        "hatch_lines": [(o.pattern, o.spacing_mm) for o in S.HATCHES.values() if o.heldout],
         "line_scales": [o.scale for o in S.LINE_WEIGHTS.values() if o.heldout],
         "damages": {n for n, o in S.DAMAGES.items() if o.heldout},
     }
@@ -30,7 +32,7 @@ def _heldout():
 
 def test_generator_still_flags_heldout_options():
     h = _heldout()
-    assert h["font_specs"] and h["hatch_patterns"] and h["line_scales"] and h["damages"]
+    assert h["font_specs"] and h["hatch_names"] and h["hatch_lines"] and h["line_scales"] and h["damages"]
 
 
 def test_sampler_never_produces_heldout_options():
@@ -48,10 +50,9 @@ def test_sampler_never_produces_heldout_options():
             name = Path(spec).name.lower()
             for fam in ("gothic", "nimbussans", "mono"):
                 assert fam not in name.replace("-", "")
-        assert st.hatch not in h["hatch_patterns"]
-        assert st.hatch not in {"diag135", "cross", "solid"}
-        if st.hatch in ("diag45", "double45", "dashed45"):
-            assert st.hatch_spacing_mm >= 1.3  # held-out dense 135° = 1.0 mm (90° rotations)
+        assert st.hatch not in h["hatch_names"]
+        assert st.hatch_spacing_mm <= 3.0 + 1e-9  # held-out v2 hatch spacing is 3.8 mm
+        assert all(abs(st.hatch_spacing_mm - sp) >= 0.5 for _, sp in h["hatch_lines"])
         for s in (st.line_scale, st.wall_line_scale, st.thin_line_scale, st.hatch_line_scale):
             assert 0.85 - 1e-9 <= s <= 1.35 + 1e-9
             assert all(abs(s - x) >= 0.12 for x in h["line_scales"])
@@ -72,15 +73,14 @@ def test_sampler_never_produces_heldout_options():
     "change",
     [
         {"font": "urw_gothic"},
-        {"damage": "diazo"},
-        {"damage": "photocopy"},
-        {"damage": "faded"},
-        {"hatch": "cross"},
-        {"hatch": "solid"},
-        {"hatch": "diag135"},
-        {"hatch": "diag45", "hatch_spacing_mm": 1.0},
-        {"line_scale": 1.6},
-        {"wall_line_scale": 0.7},
+        {"hatch": "diag45_wide"},
+        {"hatch": "diag45", "hatch_spacing_mm": 3.8},
+        {"hatch": "diag45", "hatch_spacing_mm": 3.4},
+        {"line_scale": 2.0},
+        {"wall_line_scale": 0.5},
+        {"damage": "aged"},
+        {"damage": "waterdamage"},
+        {"augraphy": ("Stains",)},
         {"augraphy": ("BadPhotoCopy",)},
     ],
 )
@@ -92,8 +92,8 @@ def test_guard_rejects_heldout(change):
 
 
 def test_guard_rejects_heldout_font_specs():
-    for name, spec in (("x", "/usr/share/fonts/opentype/urw-base35/NimbusMonoPS-Regular.otf"),
-                       ("y", "hershey:2"), ("z", "hershey:3")):
+    for name, spec in (("x", "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf"),
+                       ("y", "hershey:4"), ("z", "hershey:5")):
         V.TRAIN_FONTS[name] = spec
         try:
             with pytest.raises(V.HeldOutStyleError):
@@ -111,3 +111,30 @@ def test_training_renderer_never_asks_for_the_heldout_style():
         assert "apply_damage" not in src
         assert not re.search(r"""style\s*=\s*["']heldout["']""", src)
         assert "sample_style(" not in src
+
+
+def test_retired_v1_styles_are_no_longer_forbidden_to_the_guard():
+    """Solid and cross hatching (v1 held-out, retired 2026-11-30) pass the guard; the v2 ones do
+    not. The sampler does not draw them yet, that is the training side's choice."""
+    base = V.sample_train_style(np.random.default_rng(0))
+    for hatch in ("solid", "cross", "diag135"):
+        V.check_not_heldout(dataclasses.replace(base, hatch=hatch, hatch_spacing_mm=2.0))
+    with pytest.raises(V.HeldOutStyleError):
+        V.check_not_heldout(dataclasses.replace(base, hatch="diag135", hatch_spacing_mm=3.8))
+    for name in ("diag45_wide", "diag135_wide"):
+        with pytest.raises(V.HeldOutStyleError):
+            V.check_not_heldout(dataclasses.replace(base, hatch=name))
+
+
+def test_guard_forbids_exact_test_files_by_manifest(tmp_path):
+    """Exact test files stay forbidden through the manifests (the style rules above are extra)."""
+    import json
+
+    from kelpod.evaluation.splits import check_training_overlap
+
+    sha = "ab" * 32
+    test_m = {"test-synth-v2": {"split": "test-synth-v2", "family": "test-synth-v2",
+                                "items": [{"id": "s400000", "files": {"plan.pdf": sha}}]}}
+    t = tmp_path / "t.json"
+    t.write_text(json.dumps({"files": [{"path": "a.png", "sha256": sha}]}))
+    assert check_training_overlap([t], test_m)

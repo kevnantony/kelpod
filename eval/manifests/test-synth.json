@@ -1,7 +1,10 @@
 {
  "manifest_version": 1,
  "split": "test-synth",
- "status": "frozen",
+ "status": "retired",
+ "retired_utc": "2026-11-30",
+ "retired_reason": "Held-out style v1 forbade the poche / cross-hatch walls that real historic plans use; retired under EVAL_PROTOCOL section 7 (decision by Kevin, 2026-11-30). Files and hashes unchanged and still verified; not run by default; style reproducible as generate(style='heldout_v1').",
+ "superseded_by": "test-synth-v2",
  "kind": "synth",
  "family": "test-synth",
  "created_utc": "2026-11-24 01:36",
@@ -12,7 +15,7 @@
   "module": "kelpod.evaluation.synth",
   "commit": "b35279989981bd60c2abc342d7804913426a1f20",
   "version": "1",
-  "style": "heldout",
+  "style": "heldout (as recorded when frozen; now named heldout_v1)",
   "dpi": 300.0
  },
  "params": {
