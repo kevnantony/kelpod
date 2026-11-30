@@ -9,13 +9,14 @@ This directory is **protected** (`docs/EVAL_PROTOCOL.md` §6). It is changed onl
   (`KELPOD_EVAL_DATA` overrides the root). Dataset and real splits stay where their manifest's
   `data_dir` points.
 
-## Splits (status 2026-11-25)
+## Splits (status 2026-12-01)
 
 | split | family | status | size | where | notes |
 |---|---|---|---|---|---|
 | `val-synth` | val | frozen | 200 plans | `~/kelpod-data/eval/val-synth/` | seeds 200000-200199, train style, degrade uniform 0 to 1.2 per plan |
-| `test-synth` | test-synth | frozen | 300 plans | `~/kelpod-data/eval/test-synth/` | seeds 300000-300299, **held-out style**, degrade uniform 0 to 1.2 |
-| `fresh` | fresh | generated per run | 200 plans | temp dir, deleted after the run | seeds from `sha256(candidate commit + main commit)`, held-out style, degrade 0 to 1.2 |
+| `test-synth-v2` | test-synth-v2 | frozen | 300 plans | `~/kelpod-data/eval/test-synth-v2/` | seeds 400000-400299, **held-out style v2**, degrade uniform 0 to 1.2 |
+| `test-synth` (v1) | test-synth | **retired** 2026-11-30 | 300 plans | `~/kelpod-data/eval/test-synth/` | seeds 300000-300299, held-out style v1 (`heldout_v1`). Not run by default (`--splits test-synth` runs it for an audit); hashes still verified, still in the leak check. Reason: v1 forbade the poché / cross-hatch walls of real historic plans (decision by Kevin, `docs/EVAL_PROTOCOL.md` §7) |
+| `fresh` | fresh | generated per run | 200 plans | temp dir, deleted after the run | seeds from `sha256(candidate commit + main commit)`, held-out style v2, degrade 0 to 1.2 |
 | `test-ood-swiss` | test-ood | frozen | 150 floors | `~/kelpod-data/eval/test-ood-swiss/` | Swiss Dwellings floors of held-out **sites** (`crc32(site_id) % 10 == 0`), re-rendered by `kelpod.evaluation.vectorplans`; all test site/building/floor IDs are in the manifest so training excludes them |
 | `test-ood-resplan` | test-ood | frozen | 150 plans | `~/kelpod-data/eval/test-ood-resplan/` | ResPlan `split.json` `test`, re-rendered |
 | `test-ood-cubicasa` | test-ood | frozen | 200 plans | `~/kelpod-data/eval/test-ood-cubicasa/` | official CubiCasa5k `test.txt`; real raster pages, **scale-free scoring** (below) |
@@ -29,7 +30,7 @@ Built by `python -m kelpod.evaluation.splits build-dataset <split>` from the hel
 the manifest. Candidates are taken in the order of `sha256('kelpod-eval/<split>/<id>')`; the first
 N that render are kept (extent 3-60 m, at least 4 walls and 2 rooms, at most 3 % of the wall area
 outside what the GT can represent). Sizes: the runtime budget is about 25 s per plan and run, 8
-workers, 4 runs per plan (candidate and baseline, 2 seeds each): test-synth 300 + fresh 200 + OOD
+workers, 4 runs per plan (candidate and baseline, 2 seeds each): test-synth-v2 300 + fresh 200 + OOD
 500 = 1000 plans = about 3.5 h. Frozen splits are never rebuilt.
 
 **Swiss Dwellings and ResPlan** (`kelpod.evaluation.vectorplans`, `datasets.py`): drawn in the
@@ -69,7 +70,7 @@ by construction), `closed`, `room_iou`, `room_precision`, `room_recall`, `room_c
 rooms, capped at 1.
 
 `locked_eval.py` skips a pending or missing split with a note in the table and the log line. The
-primary split of rule 2 is test-ood (3 splits pooled) + fresh. Rule 4 counts families: test-synth,
+primary split of rule 2 is test-ood (3 splits pooled) + fresh. Rule 4 counts families: test-synth-v2,
 test-ood (pooled over its three splits) and fresh, one verdict each.
 
 ## Reserved seeds (synthetic generator)
@@ -79,13 +80,21 @@ test-ood (pooled over its three splits) and fresh, one verdict each.
 | 0-9999 | dev benchmark (`scripts/benchmark.py`, the user's baseline job uses 1000-1199) |
 | 100000-100049 | finetune agent's own synthetic test seeds |
 | 200000-200199 | `val-synth` |
-| 300000-300299 | `test-synth` |
+| 300000-300299 | `test-synth` (v1, retired) |
+| 400000-400299 | `test-synth-v2` |
 | 1,000,000 to < 2^40 | training |
 | >= 2^40 | `fresh` splits |
 
 The test style does not depend on seeds: `generate(seed, style="heldout")` is the only way to get
-held-out fonts, hatching, line weights and scan damage. Training must use the default
-`style="train"`.
+the held-out v2 fonts, hatching, line weights and scan damage. Training must use the default
+`style="train"`. `style="heldout_v1"` reproduces the retired v1 style bit for bit (audits only).
+
+Held-out style v2 (2026-11-30; none of it appears in any training pool or dev proxy, see
+`tests/evaluation/test_styles.py`): fonts Hershey triplex, Hershey complex-small, Droid fallback;
+line hatching at 3.8 mm spacing (`diag45_wide`, `diag135_wide`; training 1.3 to 3.0 mm); line
+weights 0.5 and 2.0 (training 0.85 to 1.35); damage `aged` (yellowed paper, foxing, browned edges)
+and `waterdamage` (tide-line rings, ink run, cockled paper). Solid and cross hatching belong to
+v1 and are allowed in training. The default output of the generator is byte-identical to before.
 
 ## Manifest format (`manifest_version` 1)
 
@@ -93,9 +102,9 @@ held-out fonts, hatching, line weights and scan damage. Training must use the de
 {
   "manifest_version": 1,
   "split": "test-synth",
-  "status": "frozen | pending | sealed-no-annotations",
+  "status": "frozen | retired | pending | sealed-no-annotations",
   "kind": "synth | dataset | proxy | sealed",
-  "family": "val | test-synth | test-ood | test-real | fresh",
+  "family": "val | test-synth | test-synth-v2 | test-ood | test-real | fresh",
   "created_utc": "2026-11-24 10:00",
   "data_dir": "~/kelpod-data/eval/test-synth",
   "input_file": "plan.pdf",
@@ -292,4 +301,4 @@ not use up the 2-run budget (rule 6).
   `PipelineResult` exposes no OCR annotations, and the runner may only call the public
   `kelpod.pipeline.convert`.
 - **Primary split.** Until test-ood is frozen, the primary split is fresh alone, and rule 4 needs
-  a gain on both test-synth and fresh.
+  a gain on both test-synth and fresh (since 2026-11-30: test-synth-v2).
