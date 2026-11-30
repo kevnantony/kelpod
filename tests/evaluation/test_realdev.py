@@ -101,8 +101,13 @@ def test_real_dev_gain_rule():
     base = {"a": _panel(0.5, 0.8), "b": _panel(0.3, 1.0)}
     better = {"a": _panel(0.6, 1.0), "b": _panel(0.3, 1.0)}
     assert real_dev_gain(better, base)[0]
-    ok, detail = real_dev_gain(base, base)  # identical: no improvement
+    ok, detail = real_dev_gain(base, base)  # identical: no IoU improvement
     assert not ok and "NOT met" in detail
+    # closure already 1.0 everywhere: IoU gain alone passes, closure rise is not required
+    flat1 = {"a": _panel(0.5, 1.0)}
+    assert real_dev_gain({"a": _panel(0.6, 1.0)}, flat1)[0]
+    # closure falling on the mean (or on an item) fails
+    assert not real_dev_gain({"a": _panel(0.9, 0.9)}, flat1)[0]
     worse_item = {"a": _panel(0.9, 1.0), "b": _panel(0.3 - 2 * REALDEV_EPS, 1.0)}
     ok, detail = real_dev_gain(worse_item, base)
     assert not ok and "b (" in detail

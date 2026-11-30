@@ -46,7 +46,7 @@ prediction is aligned by translation (wall cross-correlation) and scored: `room_
 fits the labelled plan best (scale-free IoU) is scored. Crash = 0 / 1 as in the main panel.
 
 `locked_eval.py --rule b` adds real-dev to the default splits, evaluates the rule of
-`docs/EVAL_PROTOCOL.md` §4 (rule b, ε = 0.005) per seed, tags the TEST_LOG headline `[rule b]` and
+`docs/EVAL_PROTOCOL.md` §4 (rule b, ε = 0.005; closure must not fall, a rise is reported only: lead's reading, to be confirmed) per seed, tags the TEST_LOG headline `[rule b]` and
 prints a per-item real-dev table (baseline -> candidate). `--splits real-dev` alone is a val run
 (no budget, no promotion). `promotion_check.sh --rule-b` passes the flag through.
 

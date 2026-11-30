@@ -282,8 +282,9 @@ def real_dev_gain(
     cand: dict[str, dict[str, float | None]], base: dict[str, dict[str, float | None]]
 ) -> tuple[bool, str]:
     """Rule b on the real-dev split. ``cand`` / ``base``: item id -> panel (``room_iou``,
-    ``closure``). Passes iff mean room IoU and mean closure each rise by more than
-    ``REALDEV_EPS`` AND no item's room IoU or closure falls by more than ``REALDEV_EPS``.
+    ``closure``). Passes iff mean room IoU rises by more than ``REALDEV_EPS``, mean
+    closure does not fall by more than ``REALDEV_EPS`` (a rise is reported only: closure can
+    already be 1.0), AND no item's room IoU or closure falls by more than ``REALDEV_EPS``.
     Items of the two sides must be the same set; a missing item or value fails the rule."""
     ids = sorted(set(cand) | set(base))
     if not ids:
@@ -305,11 +306,14 @@ def real_dev_gain(
             for i in ids
             if cand[i][m] < base[i][m] - REALDEV_EPS
         ]
-        gain = d > REALDEV_EPS
-        ok = ok and gain and not worse
+        if m == "room_iou":  # must strictly improve
+            gain_ok, need = d > REALDEV_EPS, f"need > +{REALDEV_EPS}"
+        else:  # closure: may already be 1.0, so only "not lower"; a rise is reported
+            gain_ok, need = d >= -REALDEV_EPS, f"need >= -{REALDEV_EPS}, a rise is reported only"
+        ok = ok and gain_ok and not worse
         parts.append(
             f"mean {m} {sum(b) / len(b):.3f} -> {sum(c) / len(c):.3f} "
-            f"(Δ {d:+.3f}, need > +{REALDEV_EPS}: {'ok' if gain else 'NOT met'}); "
+            f"(Δ {d:+.3f}, {need}: {'ok' if gain_ok else 'NOT met'}); "
             f"items worse by > {REALDEV_EPS}: {', '.join(worse) or 'none'}"
         )
     return ok, f"n = {len(ids)} items; " + "; ".join(parts)

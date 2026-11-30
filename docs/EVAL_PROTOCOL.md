@@ -125,8 +125,10 @@ stay. A candidate is promoted under rule b only if **all** hold:
    **seed stability** (rule 5) as before.
 2. **No hidden regression on the test splits:** rule 3, unchanged, on every test-synth, test-ood and
    fresh split, for every seed. (The real-dev split is not part of rule 3; it has its own test below.)
-3. **Real-dev improves:** on the 6 real-dev items, mean room IoU **and** mean closure each rise by
-   more than ε = 0.005, **and** no item's room IoU or closure falls by more than ε. Room IoU is the
+3. **Real-dev improves:** on the 6 real-dev items, mean room IoU rises by more than ε = 0.005,
+   mean closure does not fall by more than ε (a rise is reported, not required, because closure can
+   already be 1.0), **and** no item's room IoU or closure falls by more than ε. *This is the lead's
+   reading of Kevin's decision of 2026-11-30 ("improves room IoU and closure"), to be confirmed.* Room IoU is the
    Hungarian-matched IoU at the scale the pipeline reports (translation-only alignment); closure is
    the share of predicted rooms that are valid closed polygons. Scale-free IoU, room count and scale
    error are reported per item but do not gate. ε = 0.005 is half the rule 3 IoU tolerance: far above

@@ -837,7 +837,11 @@ def plan_phase(args, run_dir: Path) -> int:
 
     smoke = args.smoke or args.limit is not None
     manifests = load_manifests(HERE)
-    splits, notes = available_splits(manifests, args.splits, args.rule)
+    splits, notes = (
+        available_splits(manifests, args.splits, "b")
+        if args.rule == "b"
+        else available_splits(manifests, args.splits)
+    )
     if args.rule == "b" and not any(s["split"] == "real-dev" for s in splits):
         print("FAIL: --rule b needs the real-dev split (frozen manifest and data present)")
         return 2
