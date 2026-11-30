@@ -2,6 +2,20 @@
 
 Hypothesis, change, data, GPU hours (with justification), results, decision. Append only.
 
+## historic-v3 gate (2026-11-30): INVALID run, false PASS (eval bug), not promoted
+
+- exp/historic-v3 (historic-v2 on baseline-v2; door-gap bridging + close_free_ends with one area
+  gate; scale bars, sheet splitting, exterior spaces) passed val smoke without rule-3 flags. Real
+  dev (3 historic plans, agent labels): Tafel 71 plan 2 room IoU 0.00 -> 0.73, plan 3 0.00 ->
+  0.37, Gundel 0.04 -> 0.37, villa 0.07 -> 0.07.
+- Gate attempts: 130886 failed in pytest (a new eval test assumed >= 2 physical cores; fixed on
+  eval/test-workers-cores, merged). 130888 (--slurm): **all 16 shards crashed** because the scorer
+  validates candidate results with main's strict PlanGraph and the branch adds `Room.exterior`;
+  the merge job never ran, yet the gate printed **"PASS"** (locked_eval_slurm.sh returned 0).
+  No decision, no TEST_LOG line, budget not used. **Not promoted.**
+- Fixing both eval bugs on eval/gate-integrity (PASS only with a completed merge decision and a new
+  TEST_LOG line; tolerant scoring of new optional result fields). Then rerun the historic-v3 gate.
+
 ## ood-geometry -> PROMOTED as baseline-v2 (2026-11-29)
 
 - **Change:** close dangling wall ends (snap <= 0.40 m; extend along the wall up to 3.0 m) only if

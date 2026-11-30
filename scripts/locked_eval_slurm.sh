@@ -9,6 +9,8 @@
 # Needs a shared file system (worktrees, run directory). pascal partition, no GPU, never on
 # pascal-node02 (the agent job runs there). Blocks until the merge job ends and exits with its
 # status (0 = PASS or smoke, 1 = promotion rule not met, 2 = integrity failure) unless --no-wait.
+# The exit code is then confirmed from files (locked_eval.py check): no complete shard results,
+# merge or decision.json means non-zero, whatever sbatch reported.
 # A failed plan or shard job cancels the rest (--kill-on-invalid-dep); the merge also refuses
 # when any shard result is missing, so a partial run can never be logged.
 set -eu
@@ -52,5 +54,19 @@ cat "$RUN_DIR/merge-job-id" >&2
 if [ "$WAIT" = 1 ]; then
   # sbatch --wait returns the job's exit code; show the report
   cat "$RUN_DIR"/logs/merge-*.out 2>/dev/null || true
+fi
+if [ "$WAIT" = 1 ]; then
+  # The exit code of sbatch --wait is NOT trusted (a merge cancelled by --kill-on-invalid-dep
+  # looked like success). Final state from files only: every shard result complete, merge ran,
+  # decision.json for this plan, its TEST_LOG line present. Its exit code is the result.
+  crc=0
+  uv run --quiet python "$REPO/scripts/locked_eval.py" check --run-dir "$RUN_DIR" || crc=$?
+  if [ "$crc" -ne 0 ]; then
+    echo "locked evaluation did not finish with a decision (check exit $crc); shard logs:" >&2
+    grep -lE "Traceback|Error|FAIL" "$RUN_DIR"/logs/*.out 2>/dev/null | head -20 >&2 || true
+    exit "$crc"
+  fi
+  [ "$rc" -ne 0 ] && exit "$rc"
+  exit 0
 fi
 exit $rc

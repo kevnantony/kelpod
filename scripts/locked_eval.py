@@ -280,6 +280,52 @@ def _pin_worker(slots, cores_per_plan: int) -> None:
         os.sched_setaffinity(0, mine)
 
 
+def validate_tolerant(graph) -> tuple[object, list[str]]:
+    """Validate a candidate's graph with main's strict PlanGraph, after dropping fields main's
+    contract does not know (a candidate may extend the contract backwards-compatibly). Returns
+    (PlanGraph, dropped field paths such as ``rooms[].exterior``). Only ``extra_forbidden``
+    errors are repaired; every known field is validated as before, so anything else still raises
+    ValidationError (counted as a crash of that plan). Never used for ground truth."""
+    from pydantic import ValidationError
+
+    from kelpod.contracts import PlanGraph
+
+    dropped: list[str] = []
+    for _ in range(5):  # nested unknown fields surface level by level
+        try:
+            return PlanGraph.model_validate(graph), dropped
+        except ValidationError as e:
+            extra = [x["loc"] for x in e.errors() if x["type"] == "extra_forbidden"]
+            if not extra or len(extra) != len(e.errors()):
+                raise
+            for loc in extra:
+                node = graph
+                for k in loc[:-1]:
+                    node = node[k]
+                node.pop(loc[-1], None)
+                dropped.append(
+                    "".join("[]" if isinstance(k, int) else f".{k}" for k in loc).lstrip(".")
+                )
+    return PlanGraph.model_validate(graph), dropped
+
+
+def crash_row(task: dict, error: str) -> dict:
+    """Row of a plan that crashed in the evaluator itself (scored as a crash, not a shard failure)."""
+    from kelpod.evaluation.panel import plan_panel, proxy_panel, scalefree_panel
+
+    row = {k: task[k] for k in ("split", "id", "side")}
+    if task["gt"]:
+        from kelpod.contracts import PlanGraph
+
+        gt = PlanGraph.model_validate(json.loads(Path(task["gt"]).read_text())["graph"])
+        score = scalefree_panel if task.get("scoring") == "scale-free" else plan_panel
+        row["panel"] = score(None, gt, runtime_s=None, ifc_ok=False)
+    else:
+        row["panel"] = proxy_panel(None, runtime_s=None, ifc_ok=False)
+    row["error"] = error
+    return row
+
+
 def run_task(task: dict) -> dict:
     """Run one worktree on one input and score it (runs in a pool worker)."""
     from kelpod.contracts import PlanGraph
@@ -309,7 +355,13 @@ def run_task(task: dict) -> dict:
             result = {"ok": False, "error": f"timeout after {TIMEOUT_S} s"}
         pred = None
         if result.get("ok"):
-            pred = PlanGraph.model_validate(result["graph"])
+            try:
+                pred, dropped = validate_tolerant(result["graph"])
+                if dropped:
+                    row["dropped_fields"] = sorted(set(dropped))
+            except Exception as e:  # invalid even after dropping unknown fields: a crash
+                result = {"ok": False, "error": f"invalid result: {str(e)[:300]}"}
+        if pred is not None:
             if pred.scale_source == "ground_truth":
                 row["rejected"] = "scale_source == ground_truth"
                 pred = None
@@ -649,6 +701,7 @@ def verify(training: list[Path]) -> int:
 
 PLAN_FILE = "plan.json"
 MERGED_MARK = "MERGED"
+DECISION_FILE = "decision.json"
 STAGING = "kelpod-ckpt-staging"
 
 
@@ -815,7 +868,12 @@ def worker_phase(run_dir: Path, shard: int, workers: int | None) -> int:
     with ProcessPoolExecutor(workers, initializer=_pin_worker, initargs=(slots, cpp)) as ex:
         futs = [ex.submit(run_task, t) for t in tasks]
         for k, fu in enumerate(as_completed(futs), 1):
-            rows.append(fu.result())
+            try:
+                rows.append(fu.result())
+            except Exception as e:  # evaluator error on one plan: that plan crashes, shard goes on
+                t = tasks[futs.index(fu)]
+                print(f"  plan {t['split']}/{t['id']}/{t['side']} failed: {e!r}", flush=True)
+                rows.append(crash_row(t, f"evaluator error: {str(e)[:300]}"))
             if k % 50 == 0 or k == len(futs):
                 print(f"  {k}/{len(futs)} ({time.time() - t0:.0f} s)", flush=True)
     _write_json_atomic(out, {
@@ -892,6 +950,46 @@ def shard_jobs_text(plan: dict, heads: list[dict], merge_job: str) -> str:
     return f"merge {merge_job}, plan {plan['plan_job_id']}, shards {shards}"
 
 
+def check_phase(run_dir: Path, require_pass: bool = False) -> int:
+    """Final-state check from files only (Slurm accounting may be down): the plan is intact, every
+    shard result is present and complete, the merge ran (MERGED + decision.json for this plan) and
+    its log line is in the log. Exit 0 = the merge's own exit code was 0 (and, with
+    ``require_pass``, the decision is a locked PASS); 1 = promotion rule not met; 2 = no valid
+    finished run. A run that did not finish can never return 0."""
+    try:
+        plan = load_plan(run_dir)
+    except (OSError, ValueError, SystemExit) as e:
+        print(f"FAIL: no valid plan in {run_dir}: {e}")
+        return 2
+    _, _, problems = collect_shards(run_dir, plan)
+    dp = run_dir / DECISION_FILE
+    if not dp.is_file() or not (run_dir / MERGED_MARK).is_file():
+        problems.append("merge did not finish: no decision file (merge job failed or never ran)")
+    else:
+        try:
+            dec = json.loads(dp.read_text())
+        except ValueError:
+            dec = {}
+        if dec.get("plan_digest") != plan["digest"] or "exit_code" not in dec:
+            problems.append("decision file is not for this plan")
+        else:
+            log = Path(dec.get("log", ""))
+            lines = log.read_text().splitlines() if log.is_file() else []
+            if not dec.get("log_line") or dec["log_line"] not in lines:
+                problems.append("decision's TEST_LOG line is not in the log")
+            if require_pass and not (
+                dec.get("kind") == "locked"
+                and dec.get("decision") == "PASS"
+                and dec["exit_code"] == 0
+            ):
+                problems.append(f"decision is {dec.get('decision')!r}, not a locked PASS")
+    if problems:
+        rc = 1 if all("not a locked PASS" in p for p in problems) else 2
+        print("\n".join(f"FAIL: {p}" for p in problems))
+        return rc
+    return int(dec["exit_code"])
+
+
 def merge_phase(run_dir: Path, job_id: str) -> int:
     """Check the shard results, then the same statistics, tables, decision and log as always."""
 
@@ -917,6 +1015,12 @@ def merge_phase(run_dir: Path, job_id: str) -> int:
     seed_commits, sides_info = plan["seed_commits"], plan["sides"]
     test_real_pages, notes = plan["test_real_pages"], list(plan["notes"])
     keys = [k for k, _, _ in pairs]
+    dropped = Counter(f for r in rows for f in r.get("dropped_fields", []))
+    if dropped:
+        notes.append(
+            "candidate result fields unknown to main's contract, dropped before scoring: "
+            + ", ".join(f"{f} ({n} plans)" for f, n in sorted(dropped.items()))
+        )
     rejected = [r for r in rows if r.get("rejected")]
     res = compare(rows, splits, pairs, seed_commits)
     decisions = {}
@@ -1024,13 +1128,18 @@ def merge_phase(run_dir: Path, job_id: str) -> int:
         f"| {split_list} | {head} | {short} | {shard_jobs_text(plan, heads, job_id)} "
         f"({out_txt}) |",
     )
+    log_line = log.read_text().rstrip("\n").splitlines()[-1]
+    rc = 2 if rejected else 0 if (passed or kind != "locked") else 1
+    _write_json_atomic(run_dir / DECISION_FILE, {
+        "plan_digest": plan["digest"], "kind": kind, "smoke": smoke, "branch": branch,
+        "decision": short, "passed": bool(passed), "exit_code": rc, "log": str(log),
+        "log_line": log_line, "merge_job_id": job_id,
+    })  # fmt: skip
     (run_dir / MERGED_MARK).write_text(date + "\n")
     shutil.rmtree(run_dir / "fresh", ignore_errors=True)
     shutil.rmtree(run_dir / STAGING, ignore_errors=True)
     print(f"results: {run_dir}; log: {log}")
-    if rejected:
-        return 2
-    return 0 if (passed or kind != "locked") else 1
+    return rc
 
 
 # --------------------------------------------------------------------------------------------
@@ -1075,6 +1184,12 @@ def _default_run_dir(branch: str) -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "check":
+        ap = argparse.ArgumentParser(prog="locked_eval.py check")
+        ap.add_argument("--run-dir", type=Path, required=True)
+        ap.add_argument("--require-pass", action="store_true")
+        a = ap.parse_args(argv[1:])
+        return check_phase(a.run_dir, a.require_pass)
     if argv and argv[0] in ("worker", "merge"):
         ap = argparse.ArgumentParser(prog=f"locked_eval.py {argv[0]}")
         ap.add_argument("--run-dir", type=Path, required=True)

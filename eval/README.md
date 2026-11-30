@@ -170,6 +170,19 @@ scripts/promotion_check.sh exp/x --slurm             # promotion run in parallel
   misplaced rows; staged checkpoints still hashed correctly). Then the unchanged statistics.
   It writes the budget/log line once (a second merge of the same run directory is refused) and
   records the plan, shard-array and merge job ids in the TEST_LOG line.
+- **Decision file and final-state check.** merge writes `D/decision.json` (decision, exit code,
+  the exact TEST_LOG line, plan digest) after the log line. `locked_eval.py check --run-dir D
+  [--require-pass]` judges a run from files only (Slurm accounting may be down): all shard results
+  complete, merge ran, decision belongs to this plan, its log line is in the log. Unfinished means
+  exit 2, never 0. The slurm script ignores `sbatch --wait`'s exit code (a merge cancelled by
+  `--kill-on-invalid-dep` once looked like success) and exits with `check`'s code.
+  `promotion_check.sh` prints PASS only if `check --require-pass` succeeds AND exactly one new
+  TEST_LOG line for the candidate appeared and says PASS (serial and `--slurm`).
+- **Tolerant scoring of candidate results.** A candidate may extend the contract backwards
+  compatibly (e.g. `Room.exterior`). Unknown fields are dropped before validation with main's strict
+  `PlanGraph` and listed once in the report notes ("dropped before scoring"). Known fields and
+  ground truth are validated and scored exactly as before. A result still invalid, or an evaluator
+  error on one plan, scores as a crash of that plan (crash rate) and does not fail the shard.
 - The slurm script submits plan -> array (afterok) -> merge (afterok, `--kill-on-invalid-dep`) on the
   `pascal` partition, no GPU, excluding the agent node (`LEVAL_EXCLUDE`), and waits for the merge.
   The worktrees and `D` must be on a shared file system (`promotion_check.sh --slurm` puts its
