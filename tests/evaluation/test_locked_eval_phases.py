@@ -66,7 +66,8 @@ def _make_plan(tmp_path: Path, shards: int, name: str) -> Path:
 
 def _run(run: Path, shards: int) -> None:
     for k in range(shards):
-        assert le.worker_phase(run, k, 2) == 0
+        workers = max(1, min(2, len(le.physical_cores())))  # gate jobs may have 1 physical core
+        assert le.worker_phase(run, k, workers) == 0
 
 
 def _quality(run: Path) -> dict:
