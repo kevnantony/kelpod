@@ -120,7 +120,9 @@ def test_default_output_is_byte_identical_to_before_v2():
         p = generate(seed, d)
         got = (
             hashlib.sha256(p.image.tobytes()).hexdigest()[:16],
-            hashlib.sha256(p.model_dump_json(indent=1, exclude_defaults=True).encode()).hexdigest()[:16],
+            hashlib.sha256(
+                p.model_dump_json(indent=1, exclude_defaults=True).encode()
+            ).hexdigest()[:16],
         )
         assert got == DEFAULT_HASHES[f"{seed}-{d}"]
 
