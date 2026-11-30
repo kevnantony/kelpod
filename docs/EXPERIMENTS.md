@@ -2,6 +2,44 @@
 
 Hypothesis, change, data, GPU hours (with justification), results, decision. Append only.
 
+## scale-robust (2026-11-30, branch exp/scale-robust, from baseline-v2; dev only, not gated)
+
+- **Question:** the locked run shows closed 0.89-0.90 but correct-closed 0.68-0.70 on the held-out
+  style. Is it metric scale (dimension fit, OCR misreads)?
+- **Data:** frozen val-synth (200) and the hard dev proxy (100 plans, `~/kelpod-data/dev/hard-e2e`,
+  fonts/hatching/damage in neither train nor held-out lists). No test, fresh or held-out style item
+  looked at. All synthetic. CPU jobs (volta/pascal/ampere, 8 CPUs, 64 GB), roughly 2 x 8 CPU-h per
+  full dev pass (each pass was 3 jobs of about 1 h; one first attempt of 24 GB / 8 workers died of
+  memory after 1 h and was repeated with 64 GB, 6 workers, resumable output: 8 CPU-h lost).
+- **Diagnosis (baseline-v2):** val-synth correct-closed 0.980 (2 closed-not-correct, neither on
+  area), hard proxy 0.960 (3: one area, one IoU, one other). Scale source `dimensions` on 298 of 300
+  plans, |scale error| median 0.05 %, never > 1 %; the 2 `plan_scale` plans are exact too. On these
+  dev sets scale is not what fails, and the held-out-style failure does **not** reproduce here, so
+  the scale hypothesis is unconfirmed (the dev proxy has unseen fonts and still reads dimensions
+  fine). The plan-scale fallback is exact on synthetic plans (1:100 at the true dpi), which also
+  hides OCR failures from this metric; real scans will not have that luxury.
+- **Changes:** (1) joint dimension-chain decoding ported from exp/din-web-v2 (ocr/, contracts, OR-Tools
+  dependency; the code was not on main) and on by default. (2) `geometry/scale.py`: confidence-
+  weighted largest-cluster consensus instead of the global median with a 50 % rule (>= 35 % weight,
+  >= 2 labels), unit-slip repair (a label a power of ten off the plan scale), and (3) room-stamp
+  arbitration: when the other candidate scale (dimension cluster or plan scale, > 5 % apart) makes the
+  written room areas fit (<= 5 %, at most half the error) while the chosen one does not (> 8 %), over
+  >= 2 stamped rooms, the geometry is rebuilt at the other scale. Fixtures: tests/geometry/test_scale_robust.py.
+- **Dev results (synthetic), baseline-v2 -> chains -> chains + scale consensus:**
+  val-synth correct-closed 0.980 -> 0.985 -> 0.990, total area error 0.18 % -> 0.17 % -> 0.17 %,
+  |scale error| 0.07 % -> 0.05 % -> 0.05 %; hard proxy 0.960 -> 0.990 -> 0.990, total area error
+  0.33 % -> 0.21 % -> 0.22 %, |scale error| 0.10 % -> 0.07 % -> 0.08 %. Differences are 1-3 plans
+  out of 100-200: not significant. Chain decoding costs about +20 % runtime.
+- **Stress (constructed OCR corruption, 40 hard-proxy plans, same pickled OCR through both code trees,
+  synthetic; main -> branch correct-closed / plans using `dimensions`):** clean 0.975 -> 0.975;
+  30 % unit slips 0.975 -> 0.975 (35 -> 39 on dimensions; main falls back to the exact plan scale);
+  40 % factor misreads 0.975 -> 0.975 (26 -> 37); every label off by one factor 1.25/0.8
+  0.025 -> 0.775 (total area error 43 % -> 5.7 %, the stamps overrule the wrong dimensions in
+  35 of 40; the rest are still wrong). The robustness is real but only visible when scale is
+  attacked; it is not shown to matter for the held-out failure.
+- **Not tested:** whether the real cause of 0.68-0.70 is room IoU / thickness / hatching style (the
+  area condition is only one candidate). A next diagnosis needs a dev proxy that reproduces it.
+
 ## historic-v3 gate (2026-11-30): INVALID run, false PASS (eval bug), not promoted
 
 - exp/historic-v3 (historic-v2 on baseline-v2; door-gap bridging + close_free_ends with one area
