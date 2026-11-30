@@ -2,6 +2,25 @@
 
 Hypothesis, change, data, GPU hours (with justification), results, decision. Append only.
 
+## scale-robust (2026-11-30, branch exp/scale-robust, hypothesis refuted, closed)
+
+- **Hypothesis:** baseline-v2 is closed on 89 % but correct-closed on only 68-70 % of held-out-style
+  plans (mean total area error 3.1-3.6 %) because dimension OCR degrades with unseen fonts, so the
+  metric scale is off.
+- **Dev evidence (val-synth 200, hard proxy with unseen non-held-out fonts 100):** median scale
+  error 0.05 %, none > 1 %; closed-but-incorrect plans: 2 and 3, almost none from area. Not
+  reproduced; the held-out gap has another cause (unknown: only aggregates may be seen).
+- **Built anyway:** chain decoding on by default (ported from din-web-v2), confidence-weighted
+  scale consensus, unit-slip repair, room-stamp arbitration. Stress test (corrupted OCR on 40
+  proxy plans): with a common-factor misread on all labels correct-closed 0.025 (main) -> 0.775.
+- **Val smoke:** val-synth correct-closed 0.980 -> 0.990; OOD unchanged; rule 3 flags
+  ext_wall_length_error 0.0001 -> 0.0002 and gross_volume_error 0.0002 -> 0.0003 (relative +34-49 %
+  on near-zero values; chain decoding moves exterior lengths ~0.02 %). Not gated; closed.
+- **Protocol observation for the founders:** relative tolerances flag changes on near-zero error
+  metrics that are irrelevant in absolute terms. Not changed by the agent (it would favour the
+  branch that just failed on it).
+- **Next:** eval/diagnostic-aggregates (report failure-reason and scale aggregates in locked runs).
+
 ## collaborator docs (2026-11-30, branch docs/collaborator-onboarding, docs only)
 
 - **Why:** Arsha joins as a collaborator; she needs contribution rules (`AGENTS.md`), a history of
