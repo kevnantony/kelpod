@@ -25,7 +25,7 @@ _Last updated: 2026-11-30 16:05 CET. Numbers are synthetic unless marked "real".
 - `exp/learned-v2` (wider training styles): failed its locked run, not promoted.
 - Evaluation fixes: run-budget count; the absolute runtime limit applies only where the baseline
   meets it (please review).
-- Collaborator docs on branch `docs/collaborator-onboarding` (not merged; for Kevin to review):
+- Collaborator docs on `main` (docs only, no code or evaluation change):
   `AGENTS.md` (contribution rules), `docs/PROGRESS.md` (what has been done, with real or synthetic
   labels) and `docs/SETUP.md`. Every command in SETUP.md was run from a fresh clone; the
   non-slow tests passed there (384 passed, 1 skipped).
