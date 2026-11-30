@@ -35,7 +35,15 @@ Hypothesis, change, data, GPU hours (with justification), results, decision. App
 - **Not done (ideas):** estimating the stroke width per page to correct faces of walls whose
   ink grew outside the wall; dimension chains already fit faces vs centrelines in fit.py (both
   modes are tried), so no change there.
-- **Val smoke:** see below / TEST_LOG.
+- **Val smoke (merge 132279, 16 shards CPU, ~0.7 h wall; run dir ~/kelpod-runs/locked/20261130-214050_exp-wall-faces; smoke line in TEST_LOG not committed):**
+  val-synth correct-closed 0.960 -> 0.965 (seed 1), 0.965 -> 0.960 (seed 2); total area error
+  median 0.2 % -> 0.0 %, > 3 %: 2.0 % -> 1.0 %. val-resplan: area median 6.3 % -> 6.1 %, room IoU
+  0.656 -> 0.643, wall F1 0.905 -> 0.885. val-swiss: room IoU 0.466 -> 0.436, wall F1 0.746 -> 0.709,
+  thickness-class acc 0.791 -> 0.757, crash/IFC fail 16 % -> 20 %. val-cubicasa crash/IFC fail
+  13 % -> 16 %. **Rule 3 flag (seed 2): val-cubicasa ifc_fail, CI of delta [+0.01, +0.10] entirely
+  above +0.01.** Not promotable; the global -1 px correction costs on the OOD splits (thin or
+  small walls). Idea, not built: make the correction relative (e.g. only above a minimum band
+  width) or calibrate it per split-independent stroke estimate, then re-run.
 
 ## baseline-v2-diag (2026-11-30, branch exp/baseline-v2-diag = main, diagnostic locked run)
 
