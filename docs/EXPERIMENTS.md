@@ -2,6 +2,21 @@
 
 Hypothesis, change, data, GPU hours (with justification), results, decision. Append only.
 
+## restore-read-verify: experiment E (2026-11-30, branch exp/restore-read-verify, not gated, in progress)
+
+- **Idea (Kevin, refined):** get real low-quality plans into the style the segmenter handles without
+  letting a generative model invent geometry. Step 0 restoration before segmentation; step 1
+  dimensions-first geometry with candidate selection and a per-plan confidence; step 2 diffusion
+  restyling of synthetic plans for training only; step 3 test-real pre-annotation tooling.
+  Running summary: `EXP_E_REPORT.md`; per-step write-ups: `docs/exp-e/step{0,1,2,3}.md`.
+- **Base:** main 38b724a + exp/vlm-reader (experiment D reader, merged) + dev scorer from
+  exp/historic-v3 (`scripts/dev/realdev_score.py`, agent labels on the 3 historic plans).
+- **Slurm jobs (why / request / expected / measured):** listed per step in `docs/exp-e/step*.md`
+  and summarised here when measured.
+  - 132362 step 2 restyle probe: 20 synthetic train pages through SD 1.5 + ControlNet lineart, to
+    measure s/page and the alignment filter's keep rate before sizing the real generation.
+    1 GPU (ampere/volta), 4 CPU, 40 min limit; expected < 0.2 GPU-h.
+
 ## baseline-v2-diag (2026-11-30, branch exp/baseline-v2-diag = main, diagnostic locked run)
 
 - **Purpose:** baseline-v2 is closed on ~89 % but correct-closed on only 68-70 % of held-out-style
