@@ -545,3 +545,35 @@ Tried and dropped: snapping partitions across 1.2 m door gaps in massive walls (
   instead of 1 m (scale error 50 %, worse than main's 37 %). Gundel: the learned wall mask is
   patchy on the thick outer walls (large dropouts), thin partitions are missed. Rooms at
   IoU < 0.6 everywhere: **no plan works yet.**
+
+## historic-v3 (2026-11-29/30, branch exp/historic-v3 = baseline-v2 + exp/historic-v2)
+
+- **Hypothesis:** the historic-v2 features (scale bars, interior dimension arrows, sheet splitting,
+  historic room names, exterior spaces, door-gap bridging, din-web-v2 fixes) can be brought onto
+  baseline-v2 without hurting the val splits, with one evidence-gated closing step.
+- **Merge:** `git merge origin/exp/historic-v2`; only `docs/EXPERIMENTS.md` conflicted (both
+  entries kept). Chain OCR decoding stays greedy (historic-v2 decision). `uv run pytest`: 421
+  passed, 2 skipped (pre-existing), no new skip/xfail.
+- **One closing step:** `geometry.run` bridges door-sized gaps first (`doorgap.close_door_gaps`),
+  then `graph.close_open_rooms` (baseline-v2) closes the remaining dangling ends. A bridged end is
+  no longer dangling, so nothing is closed twice. Both are gated on closing a room ring: doorgap
+  now uses the same gate as `close_open_rooms` (all bridges together must raise the enclosed room
+  area by more than `min_room_area_m2`, leave-one-out per bridge), not the room count. The count
+  gate of historic-v2 (also counts splitting a closed room) was tried first and rejected: real dev
+  was better (Tafel plan3 IoU 0.55 vs 0.37), but val-swiss and val-resplan had rule-3 flags
+  (room_precision, wall_precision, door_precision, edit_cost) in job 130802.
+- **Bugs found by the val smoke:** (1) `convert()` wrote `model_planN.ifc` when the page was split
+  into several plans although only the largest is converted: 15 of 100 val-cubicasa plans got
+  "ifc_fail" (8 -> 23 %). `convert()` now writes exactly `output`; `convert_all` keeps the `_planN`
+  suffix (test added). (2) Synthetic doors from gaps lowered door precision on val-swiss (rule 3
+  flag, -2.1 pp). Openings are now only added for gaps <= 1.10 m (`door_gap_max_m`, was 1.30); wider
+  gaps are bridged as plain wall.
+- **Real dev (3 historic plans, agent labels, dev only, not a benchmark), main vs branch:** see
+  report table below. Final branch: plan2 9 rooms, IoU 0.73, wall F1 0.62; plan3 3 rooms, IoU 0.37,
+  F1 0.72; villa-garten-vorhof 13 rooms, IoU 0.07 (0.41 with oracle scale), F1 0.20; gundel 5 rooms,
+  IoU 0.37, F1 0.55. Main: 0, 0, 11 (IoU 0.07), 1 (IoU 0.04) rooms.
+- **Val smoke (jobs 130802 run 1, 130838 run 2 = commit aa54f5c, 130876 val-swiss only = final
+  commit eb998ee; 4 CPUs/8 per job on pascal-node02, ~4.1 h for 2000 runs, ~1.2 h for 400):**
+  run 2 had one rule-3 flag (val-swiss door_precision, cand0), fixed by the 1.10 m limit; the
+  re-run of val-swiss on the final commit has no flag. val-synth, val-resplan and val-cubicasa
+  were not re-run after the 1.30 -> 1.10 m change (it can only remove doors).
