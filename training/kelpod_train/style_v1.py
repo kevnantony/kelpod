@@ -1,24 +1,26 @@
 """Training-only drawing-style and degradation randomisation (experiment ``learned-v1``).
 
-Every option here is a **train** option. ``docs/EVAL_PROTOCOL.md`` §2 holds out a test style whose
-fonts, hatching, line weights and scan-damage profiles are flagged in
-``kelpod.evaluation.synth.styles`` (that module is protected and only read here). The pools below
-are chosen to stay clear of every held-out option, with margins, and :func:`check_not_heldout`
-re-checks each sampled style against the held-out flags at sampling time:
+Every option here is a **train** option. ``docs/EVAL_PROTOCOL.md`` §2 holds out a test style
+(**v2**, from 2026-11-30) whose fonts, hatch spacings, line weights and scan-damage profiles are
+flagged ``pool="heldout"`` in ``kelpod.evaluation.synth.styles`` (that module is protected and only
+read here). The retired v1 held-out style (solid / cross-hatched walls, URW Gothic, diazo, ...) may
+be used for training from now on; the pools below still avoid its fonts and damage profiles, which
+is conservative, not required. :func:`check_not_heldout` re-checks each sampled style against the
+v2 flags at sampling time (v2: Hershey triplex / complex-small, the Droid fallback face, hatching at
+3.8 mm spacing, line scales 0.5 and 2.0, damage ``aged`` and ``waterdamage``):
 
 * fonts: never a held-out font file or Hershey face, and conservatively never one of their
   families (URW Gothic, Nimbus Sans / Sans Narrow, any monospace, Hershey duplex / complex /
   triplex / complex-small), nor condensed sans faces;
-* hatching: no 135° hatching, no cross-hatching of any kind, no solid fill. 45° single hatching
-  only at spacings >= 1.3 mm (the held-out dense 135° hatch is 1.0 mm; training rotates crops by
-  90°, so a 45° hatch at 1.0 mm would *be* the held-out hatch);
-* line weights: a global scale in [0.85, 1.35] (held out: 0.7 "fine", 1.6 "heavy"), small
-  per-element jitter, the product kept in the same range;
-* damage: none of ``diazo`` (Lichtpause: pale lines on tinted, mottled paper), ``photocopy``
-  (hard contrast + toner speckle + feed streaks + dark edge) or ``faded`` (patchy fading + line
-  breaks), and none of the Augraphy effects that mimic them (BadPhotoCopy, DirtyDrum,
-  DirtyRollers, LowInk*, ColorPaper, PageBorder, Faxify). Paper tint is never combined with
-  pale ink.
+* hatching: solid (poche) fill and cross-hatching are allowed now (v1 retired). A line hatch must
+  keep >= 0.5 mm away from the held-out v2 spacing (3.8 mm, 45° and 135°; training rotates crops
+  by 90°, so the two are one pattern), and training spacings stay <= 3.0 mm;
+* line weights: a global scale in [0.85, 1.35] (held out v2: 0.5 "hairline", 2.0 "extra_heavy"),
+  small per-element jitter, the product kept in the same range;
+* damage: neither ``aged`` (yellowed paper, foxing spots, browned edges) nor ``waterdamage``
+  (tide-line rings, ink run, cockled paper), and none of the Augraphy effects that mimic them
+  (Stains, PaperFactory, BrightnessTexturize, ColorPaper, PageBorder, BadPhotoCopy, DirtyDrum,
+  DirtyRollers, LowInk*, Faxify). Exact test files stay forbidden through the manifests.
 
 The sampler only uses numpy; it is imported by the test ``tests/training/test_style_v1.py``.
 """
@@ -52,18 +54,27 @@ TRAIN_FONTS: dict[str, str | None] = {
     "hershey_simplex_italic": "hershey:16",
 }
 FORBIDDEN_FONT_TOKENS = (
-    "gothic", "nimbussans", "narrow", "mono", "condensed", "courier",
+    "gothic", "nimbussans", "narrow", "mono", "condensed", "courier", "droid",
 )
-"""Substrings (lower case, file name) that are never used: held-out families and look-alikes."""
+"""Substrings (lower case, file name) that are never used: held-out families and look-alikes
+(v1 ones are kept out conservatively; ``droid`` is the held-out v2 fallback face)."""
 FORBIDDEN_HERSHEY = {2, 3, 4, 5}
-"""Hershey duplex (2, held out), complex (3, held out), triplex (4) and complex-small (5)."""
+"""Hershey duplex (2) and complex (3) (v1, retired), triplex (4) and complex-small (5) (v2,
+held out); the whole complex family is avoided."""
 
 HATCH_KINDS = ("diag45", "diag30", "diag60", "horizontal", "double45", "dashed45",
                "stipple", "none")
-"""Masonry hatching patterns. Angles are on screen, rising to the right. Never 135°, cross or
-solid. ``none`` = outline only (empty wall bodies)."""
+"""Masonry hatching patterns. Angles are on screen, rising to the right. ``none`` = outline only
+(empty wall bodies). Solid and cross-hatching are allowed since the v1 held-out style was retired
+(2026-11-30) but this sampler does not draw them yet: add them here (guard accepts
+``HATCH_ALLOWED_EXTRA``)."""
+HATCH_ALLOWED_EXTRA = ("diag135", "cross", "solid")
+LINE_HATCH_KINDS = ("diag45", "diag30", "diag60", "horizontal", "double45", "dashed45",
+                    "diag135", "cross")
 HATCH_SPACING_MM = (1.3, 3.0)
-FORBIDDEN_HATCH_KINDS = {"diag135", "cross", "solid", "fill"}
+FORBIDDEN_HATCH_KINDS: set[str] = set()
+HATCH_SPACING_MARGIN_MM = 0.5
+HELDOUT_V2_LINE_PATTERNS = ("diag45", "diag135")
 
 LINE_SCALE = (0.85, 1.35)
 HELDOUT_LINE_SCALES = (0.7, 1.6)
@@ -72,13 +83,14 @@ LINE_SCALE_MARGIN = 0.12
 DOOR_KINDS = ("arc", "arc", "leaf_only", "double", "sliding", "rect_leaf", "dashed_arc", "gap")
 WINDOW_KINDS = ("two", "three", "four", "frame", "sill", "single")
 DAMAGE_KINDS = ("scan", "pencil", "ink_bleed", "bleed_through", "texture", "letterpress")
-"""Own scan-damage profiles (train only). Never ``diazo``, ``photocopy`` or ``faded``."""
-FORBIDDEN_DAMAGE = {"diazo", "photocopy", "faded"}
+"""Own scan-damage profiles (train only). Never the held-out v2 ``aged`` or ``waterdamage``."""
+FORBIDDEN_DAMAGE = {"aged", "waterdamage"}
 AUGRAPHY_ALLOWED = ("InkBleed", "BleedThrough", "NoiseTexturize", "SubtleNoise", "Letterpress",
                     "Markup", "Scribbles")
 AUGRAPHY_FORBIDDEN = ("BadPhotoCopy", "DirtyDrum", "DirtyRollers", "LowInkRandomLines",
                       "LowInkPeriodicLines", "ColorPaper", "PageBorder", "Faxify", "ColorShift",
-                      "LowLightNoise", "DepthSimulatedBlur")
+                      "LowLightNoise", "DepthSimulatedBlur", "Stains", "PaperFactory",
+                      "BrightnessTexturize")
 
 
 @dataclass(frozen=True)
@@ -190,6 +202,7 @@ def _heldout_pools() -> dict:
         "fonts": {o.spec for o in S.FONTS.values() if o.heldout and o.spec},
         "font_names": {n for n, o in S.FONTS.items() if o.heldout},
         "hatches": [(o.pattern, o.spacing_mm) for o in S.HATCHES.values() if o.heldout],
+        "hatch_names": {n for n, o in S.HATCHES.items() if o.heldout},
         "line_scales": [o.scale for o in S.LINE_WEIGHTS.values() if o.heldout],
         "damages": {n for n, o in S.DAMAGES.items() if o.heldout},
     }
@@ -210,14 +223,16 @@ def check_not_heldout(style: TrainStyle) -> None:
             raise HeldOutStyleError(f"font {spec} belongs to a held-out family")
         if spec.startswith("hershey:") and (int(spec.split(":")[1]) & 15) in FORBIDDEN_HERSHEY:
             raise HeldOutStyleError(f"Hershey face {spec} is held out (or of its family)")
-    if style.hatch in FORBIDDEN_HATCH_KINDS or style.hatch not in HATCH_KINDS:
+    if (
+        style.hatch in FORBIDDEN_HATCH_KINDS
+        or style.hatch in H["hatch_names"]
+        or style.hatch not in (*HATCH_KINDS, *HATCH_ALLOWED_EXTRA)
+    ):
         raise HeldOutStyleError(f"hatch {style.hatch!r} is not allowed")
     for pattern, spacing in H["hatches"]:
-        if pattern in ("solid", "cross") and style.hatch in ("solid", "cross"):
-            raise HeldOutStyleError(f"hatch {style.hatch!r} is held out")
-        # a 45° hatch rotated by 90° in training is a 135° hatch: keep spacings apart
-        if pattern in ("diag135", "diag45") and style.hatch in ("diag45", "double45", "dashed45"):
-            if spacing > 0 and abs(style.hatch_spacing_mm - spacing) < 0.25:
+        # a line hatch rotated by 90° in training is the other diagonal: keep spacings apart
+        if pattern in HELDOUT_V2_LINE_PATTERNS and style.hatch in LINE_HATCH_KINDS:
+            if spacing > 0 and abs(style.hatch_spacing_mm - spacing) < HATCH_SPACING_MARGIN_MM:
                 raise HeldOutStyleError(
                     f"hatch spacing {style.hatch_spacing_mm:.2f} mm too close to held-out "
                     f"{pattern} {spacing} mm")

@@ -1,4 +1,4 @@
-# Evaluation protocol (v1, 2026-11-23)
+# Evaluation protocol (v1, 2026-11-23; held-out style v2 and test-synth-v2 from 2026-11-30)
 
 This is how Kelpod decides that a change is better. `main` is always the current **baseline**.
 A change is merged into `main` (**promoted**) only if it passes this protocol. Everything here is
@@ -34,10 +34,12 @@ frozen split.
 |---|---|---|
 | **dev** | Anything: synthetic plans from any seed, training-set samples | Freely, per item |
 | **val** | Frozen: 200 synthetic plans (degrade 0 to 1.2, mixed layouts), 100 rendered Swiss Dwellings, 100 ResPlan-FP, 100 CubiCasa5k val. Once real plans exist: about 20 real dev pages. | Per item, for model selection and debugging |
-| **test-synth** | Frozen: 300 synthetic plans in a **held-out style**. Fonts, hatching patterns, line weights and scan-damage profiles in this style are flagged test-only in the generator and must never be sampled for training. | Aggregates only, through `promotion_check.sh` |
+| **real-dev** | Frozen 2026-12-01: the 5 real plan images (3 historic, 2 DIN web plans) with **agent-made** labels (rooms, walls, scale; not human-corrected). Tafel 71 is a sheet whose 2 labelled sub-plans count as items, so there are **6 scored items** from the 5 images. Images stay outside git (licence unchecked); the manifest holds image and label hashes. Used for rule b (§4) | Per item, freely (it is a dev set); it is **not** a test split |
+| **test-synth-v2** | Frozen (2026-12-01): 300 synthetic plans in the **held-out style v2**. Its fonts, hatch spacings, line weights and scan-damage profiles are flagged test-only in the generator and must never be sampled for training (§7 lists them). Replaces test-synth. | Aggregates only, through `promotion_check.sh` |
+| ~~test-synth~~ (v1) | **Retired 2026-11-30** (manifest status `retired`, §7). 300 plans in held-out style v1. Not run by default; still hash-verified, still a locked split for the leak check, and runnable by name for audits | Aggregates only |
 | **test-ood** | Frozen: CubiCasa5k test split; Swiss Dwellings held out **by building ID**, so no apartment from a test building is in training; the frozen ResPlan-FP test split | Aggregates only |
 | **test-real** | RealBench-DE: real German Bestandspläne, annotated by people, at least 40 pages. Stored outside the repo in `~/kelpod-data/sealed/` | Aggregates only. Never trained on, never inspected per item by an agent |
-| **fresh** | 200 synthetic plans generated **at promotion time**, from seed `sha256(candidate commit + main commit)`, in the held-out style | Aggregates only. Nobody could have tuned on them in advance |
+| **fresh** | 200 synthetic plans generated **at promotion time**, from seed `sha256(candidate commit + main commit)`, in the held-out style v2 | Aggregates only. Nobody could have tuned on them in advance |
 
 The "aggregates only" rule is a working rule, not a technical lock. The agent can technically read
 these files. Every locked-split run is appended to `eval/TEST_LOG.md` (§5), so peeking shows up when
@@ -102,8 +104,9 @@ A candidate is promoted only if **all** of the following hold:
    - +25% for runtime, with p95 under 180 s. The absolute 180 s limit applies on every split where the
     baseline meets it; on a split where the baseline's own p95 is already over 180 s (e.g. whole
     storeys of 20-30 rooms in test-ood-swiss), only the relative runtime tolerance applies there.
-4. **It generalises.** The gain is present (Δ > 0) on at least two of test-synth, test-ood and
-   fresh, not only on one. A gain that appears only on synthetic splits is reported, but it is not
+4. **It generalises.** The gain is present (Δ > 0) on at least two of test-synth-v2, test-ood and
+   fresh, not only on one (the synthetic family is test-synth-v2; the retired test-synth does not
+   count unless it is run by name for an audit). A gain that appears only on synthetic splits is reported, but it is not
    enough for promotion once test-real exists.
 5. **Seed stability.** Trained models are evaluated from at least 2 training seeds, and the rule
    must hold for the **worse** seed. The seeds are the checkpoints declared in the candidate's
@@ -111,6 +114,41 @@ A candidate is promoted only if **all** of the following hold:
    once per seed too; unmatched seeds: every pair, the worst pair counts).
 6. **Budget.** At most **2 locked runs per experiment branch**. Further tries need a new branch with a
    new idea, recorded in `docs/EXPERIMENTS.md`. This prevents trying until a lucky draw passes.
+
+### Rule b: temporary real-plan route (Kevin, 2026-11-30)
+
+Rule 2 (a gain on the primary split) is hard to meet for changes that help real plans but not the
+synthetic and dataset splits. Until **test-real has at least 40 human-corrected pages** (then this
+rule is removed and rule 2 uses test-real), a candidate may instead be promoted under **rule b**
+(`promotion_check.sh --rule-b`, `locked_eval.py --rule b`). It replaces rules 2 and 4; all others
+stay. A candidate is promoted under rule b only if **all** hold:
+
+1. **Integrity** (rule 1), **budget** (rule 6: the run counts as one of the 2 locked runs) and
+   **seed stability** (rule 5) as before.
+2. **No hidden regression on the test splits:** rule 3, unchanged, on every test-synth-v2, test-ood and
+   fresh split, for every seed. (The real-dev split is not part of rule 3; it has its own test below.)
+3. **Real-dev improves:** on the 6 real-dev items, mean room IoU rises by more than ε = 0.005,
+   mean closure does not fall by more than ε (a rise is reported, not required, because closure can
+   already be 1.0), **and** no item's room IoU or closure falls by more than ε. *This is the lead's
+   reading of Kevin's decision of 2026-11-30 ("improves room IoU and closure"), to be confirmed.* Room IoU is the
+   Hungarian-matched IoU at the scale the pipeline reports (translation-only alignment); closure is
+   the share of predicted rooms that are valid closed polygons. Scale-free IoU, room count and scale
+   error are reported per item but do not gate. ε = 0.005 is half the rule 3 IoU tolerance: far above
+   float noise (the pipeline is deterministic on one machine) and below any change a person would
+   see, so noise can neither fail an item nor create a gain. Both sides run on the same machine.
+4. For a trained candidate, 2 and 3 must hold for the **worse seed** (every seed pair).
+
+Rules 2 and 4 are still computed and printed, marked "report only under rule b". The TEST_LOG line
+starts its headline cell with `[rule b]`, `decision.json` records `"rule": "b"`, the report says so,
+and the promotion merge message and tag say so (`baseline-vN-ruleb`). `promotion_check.sh --rule-b`
+fails a PASS whose TEST_LOG line lacks the `[rule b]` tag.
+
+**What rule b does not show.** The real-dev labels are made by an agent, not corrected by a person,
+and there are only 6 items: a pass is evidence of "not broken on synthetic/dataset plans and
+better on these real plans", not of a significant gain on real plans. The 5 plans are also the dev
+set that experiments look at per item, so selection on them is possible; the 2-run budget and the
+no-regression splits limit that, they do not remove it. Rule b ends as soon as test-real has 40
+human-corrected pages.
 
 Small, safe changes (refactors, speed-ups, bug fixes with no metric change) may be merged when they
 show no regression under rule 3 and pass rules 1 and 6. They are not counted as a new baseline
@@ -121,6 +159,8 @@ version.
 - `eval/TEST_LOG.md`: one line per locked run. It records the date, branch, commit, splits, headline
   Δ with its CI, pass/fail, and the job ID. Lines are never edited or deleted. `promotion_check.sh`
   writes them.
+- Reports also contain diagnostic aggregates (failure reasons of correct-closed, scale-source mix,
+  area/scale error distributions; `eval/README.md`). They are reported only: no rule change.
 - `docs/EXPERIMENTS.md`: hypothesis, change, data, GPU hours and their justification, val results,
   locked results, and the decision.
 - Tags `baseline-vN` on `main`, each with the full comparison table in the tag message.
@@ -175,6 +215,23 @@ It never exploits it.
 
 - After every 4 promotions, or once a month, add a new fresh OOD set, for example a new held-out
   rendering style or new real pages. Retire any split that has been looked at per item.
+- **Held-out style v2 and the retirement of test-synth v1 (2026-11-30, decision by Kevin).** The
+  v1 held-out style (solid / poché walls, cross-hatching, dense 135° hatching, URW Gothic and
+  other fonts, diazo / photocopy / faded damage, line scales 0.7 and 1.6) forbade the very wall
+  drawing that real historic plans use, so training could not learn it. §7 allows retiring a
+  split; test-synth (v1) is retired: manifest status `retired` (hashes still verified, still in
+  the leak check, runnable by name with `--splits test-synth` for audits, not run by default,
+  not counted in rule 4). Training may now use solid walls, cross-hatching and the other v1
+  options. The new held-out style v2 (generator style `"heldout"`; the old one stays reproducible
+  as `"heldout_v1"`) is built from options that no training pool or dev proxy contains:
+  fonts Hershey triplex, Hershey complex-small and the Droid fallback face; line hatching at
+  3.8 mm spacing (45° and 135°; training stays within 1.3 to 3.0 mm); line weights 0.5 and 2.0
+  (training 0.85 to 1.35); scan damage `aged` (yellowed paper, foxing, browned edges) and
+  `waterdamage` (tide-line rings, ink run, cockled paper). The split is test-synth-v2 (seeds
+  400000-400299) and `fresh` uses the same style. The default (train) generator output is
+  byte-identical to before. The training-side guard forbids these v2 options and exact test
+  files; no other rule changed. `main` is re-baselined on test-synth-v2 by one locked main-vs-main
+  run so that later comparisons are fair.
 - When test-real grows, the newest pages are kept back as a "never seen" check for the next
   promotion.
 - A person (the founders) reviews `eval/TEST_LOG.md`, the promotion commits and a few random outputs

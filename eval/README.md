@@ -9,19 +9,47 @@ This directory is **protected** (`docs/EVAL_PROTOCOL.md` §6). It is changed onl
   (`KELPOD_EVAL_DATA` overrides the root). Dataset and real splits stay where their manifest's
   `data_dir` points.
 
-## Splits (status 2026-11-25)
+## Splits (status 2026-12-01)
 
 | split | family | status | size | where | notes |
 |---|---|---|---|---|---|
 | `val-synth` | val | frozen | 200 plans | `~/kelpod-data/eval/val-synth/` | seeds 200000-200199, train style, degrade uniform 0 to 1.2 per plan |
-| `test-synth` | test-synth | frozen | 300 plans | `~/kelpod-data/eval/test-synth/` | seeds 300000-300299, **held-out style**, degrade uniform 0 to 1.2 |
-| `fresh` | fresh | generated per run | 200 plans | temp dir, deleted after the run | seeds from `sha256(candidate commit + main commit)`, held-out style, degrade 0 to 1.2 |
+| `test-synth-v2` | test-synth-v2 | frozen | 300 plans | `~/kelpod-data/eval/test-synth-v2/` | seeds 400000-400299, **held-out style v2**, degrade uniform 0 to 1.2 |
+| `test-synth` (v1) | test-synth | **retired** 2026-11-30 | 300 plans | `~/kelpod-data/eval/test-synth/` | seeds 300000-300299, held-out style v1 (`heldout_v1`). Not run by default (`--splits test-synth` runs it for an audit); hashes still verified, still in the leak check. Reason: v1 forbade the poché / cross-hatch walls of real historic plans (decision by Kevin, `docs/EVAL_PROTOCOL.md` §7) |
+| `fresh` | fresh | generated per run | 200 plans | temp dir, deleted after the run | seeds from `sha256(candidate commit + main commit)`, held-out style v2, degrade 0 to 1.2 |
 | `test-ood-swiss` | test-ood | frozen | 150 floors | `~/kelpod-data/eval/test-ood-swiss/` | Swiss Dwellings floors of held-out **sites** (`crc32(site_id) % 10 == 0`), re-rendered by `kelpod.evaluation.vectorplans`; all test site/building/floor IDs are in the manifest so training excludes them |
 | `test-ood-resplan` | test-ood | frozen | 150 plans | `~/kelpod-data/eval/test-ood-resplan/` | ResPlan `split.json` `test`, re-rendered |
 | `test-ood-cubicasa` | test-ood | frozen | 200 plans | `~/kelpod-data/eval/test-ood-cubicasa/` | official CubiCasa5k `test.txt`; real raster pages, **scale-free scoring** (below) |
 | `val-swiss`, `val-resplan`, `val-cubicasa` | val | frozen | 100 each | `~/kelpod-data/eval/val-*/` | val sites / `split.json` `val` / `val.txt`; same renderers |
-| `real-dev` | val (proxy) | **pending** | | `~/kelpod-data/real/dev/` | no data on disk yet; when there is, `pending` writes a hash manifest and runs use the proxy panel |
+| `real-dev` | real-dev | **frozen** (2026-12-01) | 5 images = 6 items | `~/kelpod-data/real/{user-feedback,din-web}-2026-11-24/` | agent-labelled real plans (below); rule b only; images not in git (licence unchecked) |
 | `test-real` | test-real | **pending** | | `~/kelpod-data/sealed/real-test/` | no data on disk yet; hashes only, items are never opened one by one |
+
+### real-dev (agent labels) and rule b
+
+Manifest `manifests/real-dev.json` (kind `real-labelled`, family `real-dev`): for each of the 5
+images its sha256, the label file and the label's sha256 (`--verify-manifests` checks both). Items:
+`villa-garten-vorhof`, `villa-gundel-drempelgeschoss`, the Tafel 71 sheet (plans 2 and 3 are
+labelled: 2 items `...#plan2`, `...#plan3`), `efh-erdgeschoss-550`, `positionsplan-fig134`.
+**All labels are agent-made** (rooms, walls, scale; by an agent from the images, 2026-11-24 for the
+3 historic plans, 2026-12-01 for the 2 DIN plans) and **not human-corrected**. The DIN labels:
+`efh` has 8 hand-traced room polygons whose scale comes from the printed room-area stamps (per-room
+scale factors 0.88-1.11 around the mean; Diele, Dusche and terraces are not labelled), its walls
+are the room-polygon edges, not independent centrelines; `positionsplan` has 5 clearly enclosed
+rooms and the wall centrelines of a structural drawing, scale from the printed 10.50 m / 14.70 m
+chains (0.029 m/px). Wall labels are only used to align the prediction (translation); wall F1 is not
+scored. Re-annotation by a person is the planned correction (step (a) of the handoff).
+
+`src/kelpod/evaluation/realdev.py` scores one item: the pipeline runs on the input file only (as
+for every split; sheets via `pipeline.convert_all` if the pipeline has it, else `convert`), the
+prediction is aligned by translation (wall cross-correlation) and scored: `room_iou` (pipeline scale),
+`room_iou_free` (label scale), `closure`, `room_count_error`, `scale_error`, `crash`, `ifc_fail`,
+`runtime_s`, plus `pred_rooms` / `gt_rooms` (info). For a sheet the plan the pipeline found that
+fits the labelled plan best (scale-free IoU) is scored. Crash = 0 / 1 as in the main panel.
+
+`locked_eval.py --rule b` adds real-dev to the default splits, evaluates the rule of
+`docs/EVAL_PROTOCOL.md` §4 (rule b, ε = 0.005; closure must not fall, a rise is reported only: lead's reading, to be confirmed) per seed, tags the TEST_LOG headline `[rule b]` and
+prints a per-item real-dev table (baseline -> candidate). `--splits real-dev` alone is a val run
+(no budget, no promotion). `promotion_check.sh --rule-b` passes the flag through.
 
 ### Dataset splits (renderer and ground truth)
 
@@ -29,7 +57,7 @@ Built by `python -m kelpod.evaluation.splits build-dataset <split>` from the hel
 the manifest. Candidates are taken in the order of `sha256('kelpod-eval/<split>/<id>')`; the first
 N that render are kept (extent 3-60 m, at least 4 walls and 2 rooms, at most 3 % of the wall area
 outside what the GT can represent). Sizes: the runtime budget is about 25 s per plan and run, 8
-workers, 4 runs per plan (candidate and baseline, 2 seeds each): test-synth 300 + fresh 200 + OOD
+workers, 4 runs per plan (candidate and baseline, 2 seeds each): test-synth-v2 300 + fresh 200 + OOD
 500 = 1000 plans = about 3.5 h. Frozen splits are never rebuilt.
 
 **Swiss Dwellings and ResPlan** (`kelpod.evaluation.vectorplans`, `datasets.py`): drawn in the
@@ -69,7 +97,7 @@ by construction), `closed`, `room_iou`, `room_precision`, `room_recall`, `room_c
 rooms, capped at 1.
 
 `locked_eval.py` skips a pending or missing split with a note in the table and the log line. The
-primary split of rule 2 is test-ood (3 splits pooled) + fresh. Rule 4 counts families: test-synth,
+primary split of rule 2 is test-ood (3 splits pooled) + fresh. Rule 4 counts families: test-synth-v2,
 test-ood (pooled over its three splits) and fresh, one verdict each.
 
 ## Reserved seeds (synthetic generator)
@@ -79,13 +107,21 @@ test-ood (pooled over its three splits) and fresh, one verdict each.
 | 0-9999 | dev benchmark (`scripts/benchmark.py`, the user's baseline job uses 1000-1199) |
 | 100000-100049 | finetune agent's own synthetic test seeds |
 | 200000-200199 | `val-synth` |
-| 300000-300299 | `test-synth` |
+| 300000-300299 | `test-synth` (v1, retired) |
+| 400000-400299 | `test-synth-v2` |
 | 1,000,000 to < 2^40 | training |
 | >= 2^40 | `fresh` splits |
 
 The test style does not depend on seeds: `generate(seed, style="heldout")` is the only way to get
-held-out fonts, hatching, line weights and scan damage. Training must use the default
-`style="train"`.
+the held-out v2 fonts, hatching, line weights and scan damage. Training must use the default
+`style="train"`. `style="heldout_v1"` reproduces the retired v1 style bit for bit (audits only).
+
+Held-out style v2 (2026-11-30; none of it appears in any training pool or dev proxy, see
+`tests/evaluation/test_styles.py`): fonts Hershey triplex, Hershey complex-small, Droid fallback;
+line hatching at 3.8 mm spacing (`diag45_wide`, `diag135_wide`; training 1.3 to 3.0 mm); line
+weights 0.5 and 2.0 (training 0.85 to 1.35); damage `aged` (yellowed paper, foxing, browned edges)
+and `waterdamage` (tide-line rings, ink run, cockled paper). Solid and cross hatching belong to
+v1 and are allowed in training. The default output of the generator is byte-identical to before.
 
 ## Manifest format (`manifest_version` 1)
 
@@ -93,9 +129,9 @@ held-out fonts, hatching, line weights and scan damage. Training must use the de
 {
   "manifest_version": 1,
   "split": "test-synth",
-  "status": "frozen | pending | sealed-no-annotations",
+  "status": "frozen | retired | pending | sealed-no-annotations",
   "kind": "synth | dataset | proxy | sealed",
-  "family": "val | test-synth | test-ood | test-real | fresh",
+  "family": "val | test-synth | test-synth-v2 | test-ood | test-real | fresh",
   "created_utc": "2026-11-24 10:00",
   "data_dir": "~/kelpod-data/eval/test-synth",
   "input_file": "plan.pdf",
@@ -145,6 +181,19 @@ python -m kelpod.evaluation.splits pending                       # (re)write pen
 ```
 
 Results go to `~/kelpod-runs/locked/<UTC time>_<branch>/` (`comparison.md`, `results.json`).
+
+**Diagnostic aggregates.** Under each split table the report has a section marked "diagnostic
+aggregates", per split with baseline, candidate and Δ (candidate - baseline) over the shared
+plans: (1) the share of plans failing each correct-closed condition (not closed; some GT room IoU
+< 0.85; room count mismatch; total area error > 3 %; crash / IFC failure) and the share failing
+ONLY that condition; (2) the `scale_source` mix, the median / p90 / p99 of the total area error
+(capped at 100 %) and of the relative scale error (metres per page height, so it is independent of the raster size; only where the GT scale is known, so
+not on CubiCasa5k), and the share of plans with area error < 1 %, 1-3 %, 3-10 %, > 10 %. They come
+from the per-plan rows the runner already has (`diag`: minimum room IoU, scale source, scale
+error; code in `src/kelpod/evaluation/diagnostics.py`), are aggregates only (no per-plan listing in
+the report or log), are also in `results.json` under `diagnostics`, and are read by no decision
+rule. Results of runs made before they existed show "not available". An IFC failure alone does
+not fail correct-closed; it is listed because it is a failure reason of its own.
 
 ### Phases and parallel runs (Slurm)
 
@@ -279,4 +328,4 @@ not use up the 2-run budget (rule 6).
   `PipelineResult` exposes no OCR annotations, and the runner may only call the public
   `kelpod.pipeline.convert`.
 - **Primary split.** Until test-ood is frozen, the primary split is fresh alone, and rule 4 needs
-  a gain on both test-synth and fresh.
+  a gain on both test-synth and fresh (since 2026-11-30: test-synth-v2).

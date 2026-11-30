@@ -50,6 +50,44 @@ def test_pending_and_missing_splits_are_skipped_with_a_note(tmp_path):
     assert notes == ["test-real: no manifest, skipped"]
 
 
+def test_retired_split_is_excluded_by_default_but_runnable_by_name(tmp_path):
+    d = tmp_path / "data"
+    d.mkdir()
+    base = {"status": "frozen", "kind": "synth", "data_dir": str(d), "items": []}
+    manifests = {
+        "test-synth": {**base, "split": "test-synth", "family": "test-synth", "status": "retired"},
+        "test-synth-v2": {**base, "split": "test-synth-v2", "family": "test-synth-v2"},
+    }
+    splits, notes = le.available_splits(manifests, None)
+    assert [s["split"] for s in splits] == ["test-synth-v2", "fresh"]
+    assert any("test-synth: retired, not run by default" in n for n in notes)
+    splits, _ = le.available_splits(manifests, ["test-synth"])
+    assert [s["split"] for s in splits] == ["test-synth"]
+
+
+def test_retired_manifest_is_still_hash_verified_and_still_locked(tmp_path):
+    from kelpod.evaluation import splits as sp
+
+    assert {"test-synth", "test-synth-v2"} <= set(sp.LOCKED_FAMILIES)
+    d = tmp_path / "t" / "s1"
+    d.mkdir(parents=True)
+    (d / "plan.pdf").write_bytes(b"x")
+    m = {"split": "t", "status": "retired", "family": "test-synth", "data_dir": str(tmp_path / "t"),
+         "items": [{"id": "s1", "files": {"plan.pdf": "0" * 64}}]}  # fmt: skip
+    assert sp.verify_manifest(m)  # hash mismatch is reported for a retired split too
+    assert sp.locked_file_hashes({"t": m}) == {"0" * 64: "t/s1/plan.pdf"}
+
+
+def test_split_definitions():
+    from kelpod.evaluation.splits import FRESH, SYNTH_SPLITS
+
+    assert SYNTH_SPLITS["test-synth-v2"]["style"] == "heldout" and FRESH["style"] == "heldout"
+    assert SYNTH_SPLITS["test-synth"]["style"] == "heldout_v1"
+    assert SYNTH_SPLITS["test-synth-v2"]["n"] == 300
+    s1, s2 = SYNTH_SPLITS["test-synth"], SYNTH_SPLITS["test-synth-v2"]
+    assert s1["first_seed"] + s1["n"] <= s2["first_seed"]
+
+
 def test_runner_sees_only_the_input(tmp_path, monkeypatch):
     """run_task copies only plan.pdf into an empty dir; a fake 'pipeline' checks its cwd."""
     from kelpod.evaluation.synth import generate, save

@@ -20,12 +20,55 @@ from kelpod.evaluation.synth.styles import (
 
 def test_pools_are_disjoint_and_cover_every_option():
     for axis, options in AXES.items():
-        train, held = set(pool(axis, "train")), set(pool(axis, "heldout"))
-        assert train and held, axis
-        assert not train & held
-        assert train | held == set(options)
-        assert all(not options[n].heldout for n in train)
+        train, held, v1 = (set(pool(axis, p)) for p in ("train", "heldout", "heldout_v1"))
+        assert train and held and v1, axis
+        assert not (train & held) and not (train & v1) and not (held & v1)
+        assert train | held | v1 == set(options)
+        assert all(not options[n].heldout for n in train | v1)
         assert all(options[n].heldout for n in held)
+        assert all(options[n].pool == "heldout_v1" for n in v1)
+
+
+def test_train_pools_are_exactly_the_old_default():
+    assert {a: pool(a, "train") for a in AXES} == {
+        "font": ["default"],
+        "hatch": ["diag45"],
+        "line_weight": ["standard"],
+        "damage": ["scan"],
+    }
+
+
+def test_heldout_v2_is_not_solid_or_crosshatched_and_v1_is_kept_apart():
+    held = {a: set(pool(a, "heldout")) for a in AXES}
+    assert not {o.pattern for n, o in AXES["hatch"].items() if n in held["hatch"]} & {
+        "solid",
+        "cross",
+    }
+    assert held["hatch"] == {"diag45_wide", "diag135_wide"}
+    assert held["damage"] == {"aged", "waterdamage"}
+    assert {"solid", "cross"} <= set(pool("hatch", "heldout_v1"))
+    # the v2 line weights lie outside the training range 0.85-1.35
+    for n in held["line_weight"]:
+        assert not 0.85 <= AXES["line_weight"][n].scale <= 1.35
+    # and the v2 hatch spacing is outside the range training samples (1.3 to 3.0 mm)
+    assert all(AXES["hatch"][n].spacing_mm > 3.0 + 0.5 for n in held["hatch"])
+
+
+def test_heldout_v2_options_appear_in_no_training_pool():
+    """The training sampler and its dev proxies (style_v1) never contain a v2 option."""
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "training"))
+    from kelpod_train import style_v1 as V
+
+    for name in pool("font", "heldout"):
+        spec = AXES["font"][name].spec
+        assert spec not in V.TRAIN_FONTS.values() and name not in V.TRAIN_FONTS
+    assert not set(pool("damage", "heldout")) & set(V.DAMAGE_KINDS)
+    assert not set(pool("hatch", "heldout")) & set(V.HATCH_KINDS)
+    for name in pool("line_weight", "heldout"):
+        assert not V.LINE_SCALE[0] <= AXES["line_weight"][name].scale <= V.LINE_SCALE[1]
 
 
 def test_train_sampling_never_yields_heldout():
@@ -46,6 +89,36 @@ def test_heldout_sampling_only_yields_heldout_and_varies():
             seen[axis].add(getattr(c, axis))
     for axis in AXES:
         assert seen[axis] == set(pool(axis, "heldout"))
+
+
+def test_heldout_v1_is_reproducible_and_differs_from_v2():
+    a, b = generate(300017, 0.8, style="heldout_v1"), generate(300017, 0.8, style="heldout")
+    assert a.style.split == "heldout_v1" and b.style.split == "heldout"
+    assert a.graph.model_dump() == b.graph.model_dump()
+    assert not np.array_equal(a.image, b.image)
+    for axis, options in AXES.items():
+        assert options[getattr(a.style, axis)].pool == "heldout_v1"
+    assert generate(300017, 0.8, style="heldout_v1").style == a.style
+
+
+# sha256 prefixes of the default (train style) output, recorded on main before held-out v2 existed
+DEFAULT_HASHES = {
+    "0-0.0": ("fcecffb2c7cca08c", "29a43707b631716c"),
+    "7-0.8": ("125f5d2570f9ac9c", "db1eb6491444dac9"),
+    "300017-1.2": ("96bd00099da33ee4", "648f781441405cf4"),
+}
+
+
+def test_default_output_is_byte_identical_to_before_v2():
+    import hashlib
+
+    for seed, d in ((0, 0.0), (7, 0.8), (300017, 1.2)):
+        p = generate(seed, d)
+        got = (
+            hashlib.sha256(p.image.tobytes()).hexdigest()[:16],
+            hashlib.sha256(p.model_dump_json(indent=1).encode()).hexdigest()[:16],
+        )
+        assert got == DEFAULT_HASHES[f"{seed}-{d}"]
 
 
 def test_unknown_style_rejected():

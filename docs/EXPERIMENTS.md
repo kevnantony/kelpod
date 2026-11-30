@@ -2,6 +2,55 @@
 
 Hypothesis, change, data, GPU hours (with justification), results, decision. Append only.
 
+## baseline-v2-diag (2026-11-30, branch exp/baseline-v2-diag = main, diagnostic locked run)
+
+- **Purpose:** baseline-v2 is closed on ~89 % but correct-closed on only 68-70 % of held-out-style
+  plans, and dev data does not reproduce it (scale-robust). The new report-only diagnostic
+  aggregates (eval/diagnostic-aggregates) show which correct-closed condition fails, the
+  scale_source mix and the area/scale error distributions, as aggregates only.
+- **Run:** main vs main through promotion_check.sh --slurm (logged in TEST_LOG like every locked
+  run; it fails rule 2 by design). No per-item inspection. CPU only: ~4000 runs, shards on
+  pascal,volta,ampere (~60-70 CPU-h).
+- **Result (Slurm 132206, aggregates only; FAIL by design, identical code Δ correct-closed
+  +0.1 pp):** test-synth (held-out style): correct-closed fails for 32.7 %; per condition not closed
+  11.3 %, a room IoU < 0.85 19.0 %, room count 9.0 %, **total area error > 3 % 25.0 %**; failing
+  ONLY on area: 11.7 % (largest single cause). Scale error median 0.1 % (p90 0.6 %), but total
+  area error median 1.1 % (dev 0.2 %), 3-10 %: 19.7 %, > 10 %: 5.3 %. scale_source dimensions
+  92 %, plan_scale 6 %. test-ood-resplan: area error > 3 % on 98.7 % (median 6.3 %), scale error
+  median 0.0 %. **Conclusion:** area is lost in geometry (wall faces / thickness / room polygons),
+  not in scale; likely heavier line weights or fills make walls measure thicker. Next:
+  exp/wall-faces.
+
+## scale-robust (2026-11-30, branch exp/scale-robust, hypothesis refuted, closed)
+
+- **Hypothesis:** baseline-v2 is closed on 89 % but correct-closed on only 68-70 % of held-out-style
+  plans (mean total area error 3.1-3.6 %) because dimension OCR degrades with unseen fonts, so the
+  metric scale is off.
+- **Dev evidence (val-synth 200, hard proxy with unseen non-held-out fonts 100):** median scale
+  error 0.05 %, none > 1 %; closed-but-incorrect plans: 2 and 3, almost none from area. Not
+  reproduced; the held-out gap has another cause (unknown: only aggregates may be seen).
+- **Built anyway:** chain decoding on by default (ported from din-web-v2), confidence-weighted
+  scale consensus, unit-slip repair, room-stamp arbitration. Stress test (corrupted OCR on 40
+  proxy plans): with a common-factor misread on all labels correct-closed 0.025 (main) -> 0.775.
+- **Val smoke:** val-synth correct-closed 0.980 -> 0.990; OOD unchanged; rule 3 flags
+  ext_wall_length_error 0.0001 -> 0.0002 and gross_volume_error 0.0002 -> 0.0003 (relative +34-49 %
+  on near-zero values; chain decoding moves exterior lengths ~0.02 %). Not gated; closed.
+- **Protocol observation for the founders:** relative tolerances flag changes on near-zero error
+  metrics that are irrelevant in absolute terms. Not changed by the agent (it would favour the
+  branch that just failed on it).
+- **Next:** eval/diagnostic-aggregates (report failure-reason and scale aggregates in locked runs).
+
+## collaborator docs (2026-11-30, branch docs/collaborator-onboarding, docs only)
+
+- **Why:** Arsha joins as a collaborator; she needs contribution rules (`AGENTS.md`), a history of
+  what was done and failed (`docs/PROGRESS.md`) and a setup guide whose commands were run
+  (`docs/SETUP.md`). No pipeline, model or evaluation change; nothing is promoted or merged.
+- **Job:** Slurm 131967 `kelpod-docs`, 2 CPUs, 8 GB, no GPU, on a compute node (not the login
+  node). Expected: under 1 CPU-h (one fresh clone, `uv sync`, two test runs, a few conversions).
+  Measured: about 0.3 CPU-h of CPU time (cgroup `cpu.stat` of the job when the files were
+  finished: 0.277 CPU-h; both test runs took 2 min 37 s and 5 min 35 s wall on the 2 CPUs); 0 GPU-h.
+- **Checked:** every command in SETUP.md from a fresh clone (details at the end of that file).
+
 ## historic-v3 gate (2026-11-30): INVALID run, false PASS (eval bug), not promoted
 
 - exp/historic-v3 (historic-v2 on baseline-v2; door-gap bridging + close_free_ends with one area
@@ -15,6 +64,11 @@ Hypothesis, change, data, GPU hours (with justification), results, decision. App
   No decision, no TEST_LOG line, budget not used. **Not promoted.**
 - Fixing both eval bugs on eval/gate-integrity (PASS only with a completed merge decision and a new
   TEST_LOG line; tolerant scoring of new optional result fields). Then rerun the historic-v3 gate.
+- **Locked run 1 of 2 (2026-11-30, job 130932, valid; dropped field `rooms[].exterior`): FAIL.**
+  Neutral on the protocol splits, as expected: primary correct-closed +0.3 / +0.4 pp (CI incl. 0),
+  room IoU -0.007 / -0.001, edit cost +1 %; seed 1 flags room_count_error on fresh. Its gains are
+  on real historic plans, which no frozen split contains. One locked run left; not rerun until the
+  founders decide how real-plan gains are promoted (README question).
 
 ## ood-geometry -> PROMOTED as baseline-v2 (2026-11-29)
 

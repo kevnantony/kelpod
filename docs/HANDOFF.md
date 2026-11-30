@@ -3,6 +3,113 @@
 Read `KELPOD_CONTEXT.md`, `CLAUDE.md` and `docs/ARCHITECTURE.md` first. Work on branch
 `claude/kelpod-mvp-fa1abc`; commit and push about once an hour; `main` only by promotion (`docs/EVAL_PROTOCOL.md`).
 
+## DECISIONS (Kevin, 2026-11-30 23:40 CET): answers to the README questions
+
+These answer the open founders' questions; update the README "Questions for you" block accordingly.
+1. **Retire the held-out synthetic test style** (solid / poché walls with cross-hatching), as
+   EVAL_PROTOCOL §7 allows. On an `eval/*` branch: define a new held-out style (e.g. other fonts,
+   damage profiles, paper ageing; NOT solid walls), freeze a new test-synth, record the old one as
+   retired, and from then on allow solid walls and hatching in training. Gate it like the other
+   eval changes (integrity gate, `--no-eval` where it applies), merge, then re-baseline main
+   on the new test-synth (one locked main-vs-main run) so later comparisons are fair.
+2. **Real-plan gains: both routes.**
+   - (b) now: a candidate may be promoted when the locked run shows **no regression** on the
+     synthetic and dataset test splits (the existing no-regression rules, not the gain rules) AND
+     it improves the real dev plans (room IoU and closure on the 5 real plans, agent labels),
+     with no real dev plan getting worse. Implement as an explicit, logged rule in
+     EVAL_PROTOCOL.md on an `eval/*` branch; promotions under it are tagged and say so in
+     TEST_LOG. Then `exp/historic-v3` may use its one remaining locked run under that rule.
+   - (a) in parallel: build test-real (experiment E step 3 below): tools pre-annotate real pages,
+     a person corrects them. When test-real has >= 40 human-corrected pages, it replaces rule (b).
+3. **Kevin's historic plans may go to the KISSKI API** (see section D privacy line). Pilot plans:
+   still no.
+
+These eval changes are the main agent's job (it owns the evaluation). Experiment E below runs in
+its own agent job.
+
+## Experiment E runs in its own agent job (Kevin, 2026-11-30): restore, read, verify
+
+Idea from Kevin, refined: get real, low-quality plans into the style our segmenter handles, without
+letting a generative model invent geometry. Unbuilt; every step is measured before it is trusted.
+Separate Slurm agent job `kelpod-exp-e` (script `~/kelpod-jobs/exp-e-agent.sbatch`), worktree
+`~/kelpod-wt/exp-e`, branch `exp/restore-read-verify`. **Main agent: do not start it yourself.**
+- **Step 0 (cheap probe):** off-the-shelf super-resolution / restoration for line drawings (e.g.
+  Real-ESRGAN, anime/line-art variants) before segmentation on the 2 DIN web plans and the 3
+  historic plans; does 0 rooms become some rooms? Also on val-synth (no regression).
+- **Step 1 (dimensions-first geometry):** wall positions come from the dimension chains (OCR +
+  VLM via KISSKI, experiment D reader), the image decides only which segments exist and where the
+  openings are; every room's area is checked against its stamp. Several candidates per plan (raw,
+  restored, thresholds); keep the one that agrees best with the original pixels, the chains and
+  the stamp areas; output that agreement as a per-plan confidence and list the mismatches.
+- **Step 2 (diffusion for training data, not for inference):** turn clean synthetic plans with
+  exact labels into realistic scans (low resolution, double-line walls, aged paper, stamps,
+  handwriting) with an open image-to-image / diffusion model; retrain the segmenter on them.
+  Never use a generated image at inference. Solid walls are allowed only once decision 1 has
+  merged; never imitate the new held-out style. GPU via Slurm, sized and logged.
+- **Step 3 (test-real tooling):** pre-annotate real pages with the pipeline + VLM, export them in
+  a form a person can correct quickly, document how. Collecting >= 40 pages needs Kevin or the
+  pilot; do not invent labels and call them human.
+- Rules: no generated pixels in a model that goes to a user; a restored image may only be used if
+  every wall in it has ink support in the original (pixel check); dimensions and room labels are
+  always read from the original. Report honestly; 5 real plans are not a benchmark.
+
+## NOW (Kevin, 2026-11-30 CET): collaborator docs for Arsha (do this next, docs only)
+
+**Covered by a separate docs agent job (Slurm `kelpod-docs`, job 131967, 2 CPUs, no GPU, started
+2026-11-30 on Kevin's request).** Main agent: do not start these documents yourself; check the
+branch `docs/collaborator-onboarding` only when Kevin asks.
+
+Kevin asked for three documents for his collaborator Arsha. Do the work yourself, on a new branch
+`docs/collaborator-onboarding` made from origin/main in its own worktree `~/kelpod-wt/onboarding`.
+Keep your other jobs running. Do not open a PR and do not merge; Kevin decides. Push the branch.
+
+1. `AGENTS.md` at the repo root: rules for any coding agent or human who contributes, in plain
+   words. Cover: what the repo is and what is current (presentation/ and KELPOD_CONTEXT.md,
+   src/kelpod, deploy/streamlit, docs/); what to read first (KELPOD_CONTEXT.md, CLAUDE.md,
+   docs/HANDOFF.md, docs/EVAL_PROTOCOL.md); branch rules (main only by promotion, exp/<name> in its
+   own worktree, eval changes on eval/*, never weaken the evaluation); cluster rules (Slurm, justify
+   each job in docs/EXPERIMENTS.md, no polling); the README status block; licences and CREDITS.md;
+   privacy (no pilot customer name, no keys or tokens in any file, user plans not sent to external
+   APIs without consent). End with a "How Arsha contributes" checklist and an empty section
+   titled "Notes from Arsha" that she fills in.
+2. `docs/PROGRESS.md`: what has been done so far, in order, from the start to today. Every number
+   comes from docs/EXPERIMENTS.md, the eval logs or README status; if you cannot find a source for
+   a number, leave it out. Label each result **real** or **synthetic**. Include what failed
+   (learned-v2, the historic-v3 false PASS, the VLM reader's measured effect) and the current state
+   of main (baseline-v2). State ideas as ideas, never as results. List the open decisions Kevin
+   still has to make.
+3. `docs/SETUP.md`: what Kelpod is in plain language (a scanned German floor plan in, a closed IFC
+   model out, the pipeline steps), what is in the repo, and how a new person sets it up: uv, Python
+   3.12, install, tests, a sample conversion, where the learned weights come from (Hugging Face
+   kevinantony/kelpod-seg, checked against the sha256 in kelpod-run.toml), running the Streamlit
+   sandbox locally, and the known pitfalls (libGL on Linux needs packages.txt; /tmp is not shared
+   between Slurm nodes; secrets go in environment variables, never in files). Verify every command
+   you write down: run the setup from a fresh clone in your scratch directory, not on the cluster
+   login node, and write down only commands that actually worked.
+
+Also update the README status block in the same commit (CLAUDE.md rule), then push the branch and
+write Kevin a short report: branch name, the three files, what you ran to verify them, and anything
+you could not verify. Kevin will check it before anything goes to main.
+
+## Repo map and branches (Kevin, 2026-11-30 CET): a separate agent job, no deletions
+
+Slurm `kelpod-repomap` (job 131969, branch `docs/repo-map`) writes `docs/BRANCHES.md` and
+`docs/CLEANUP_PROPOSAL.md` for Arsha. It deletes nothing. Main agent: do not delete branches,
+files or tags, and do not start a cleanup yourself; Kevin decides from the proposal.
+
+Branch context for everyone (check each with git before you rely on it):
+- `main`: the baseline, now `baseline-v2` (tags `baseline-v1`, `baseline-v2`). Only promotions and
+  status commits land here.
+- `claude/kelpod-mvp-fa1abc`: the deploy branch for the Streamlit sandbox (it tracks main); also
+  the loop's working branch. Its `-autosave` twin is a snapshot backup, not work.
+- `exp/<name>`: an experiment in its own worktree. Merged into main only if promoted; the
+  unmerged ones with logged results (for example `exp/learned-v2`, `exp/historic-v3`,
+  `exp/vlm-reader`) stay as records.
+- `eval/<name>`: fixes to the evaluation itself, merged after an integrity gate.
+- `docs/<name>`: documents only (`docs/collaborator-onboarding` for Arsha, `docs/repo-map`).
+- Older experiment branches (for example `din-web`, `ocr-*`, `learned-*`, `historic-plans`) predate
+  the current baseline; treat them as history.
+
 ## Experiment D runs in its own agent job (Kevin, 2026-11-29 15:00 CET)
 
 Experiment D (VLM reader, section D below) did not start from the main loop, so it now runs as a
@@ -21,6 +128,10 @@ and decide about promotion under the protocol.
   That is an eval change: do it on an `eval/*` branch, show identical numbers to a serial run on
   one small split, then merge it like the other eval fixes. Do not touch a gate that is running.
 - Validation runs (2.4 h each today): same idea, one job per split.
+- Submit the parallel shard jobs (locked and validation runs) with `-p pascal,volta,ampere` (CPU
+  work only; Slurm picks whichever partition has room). On 2026-11-30 the historic-v3 gate queued
+  on `pascal` (2 shards at a time) while volta and ampere had ~420 idle CPUs; Kevin's session moved
+  the 8 queued shards there (partition only; same code and plans, so same numbers).
 
 ## Pause 2026-11-25 to 2026-11-28 (resumed 2026-11-29)
 
@@ -145,10 +256,10 @@ LLMHub answered 503 / timed out that day. One probe on two plans is a smoke test
   (model, prompt hash, image hash) so reruns cost nothing; respect `retry-after` on 429.
 - Use `temperature` 0, send the plan at its native resolution (also try a 2x upscale and tiles for
   low-res scans), keep the raw answers in the experiment folder.
-- Privacy: public plans (DIN web plans, synthetic plans) may go to the API. Do not send the user's
-  uploaded historic plans or anything from the pilot to an external API without the user's consent;
-  for those run Gemma 4 locally on the cluster (open weights; check size and licence first, log
-  GPU hours in docs/EXPERIMENTS.md) or skip them.
+- Privacy: public plans (DIN web plans, synthetic plans) and, since 2026-11-30, Kevin's uploaded
+  historic plans (`~/kelpod-data/real/user-feedback-2026-11-24/`: Tafel 71, Gundel, villa) may go
+  to the KISSKI API (Kevin's decision). Anything from the pilot customer still may not go to an
+  external API without explicit consent.
 - Still check first what exists (VLM floor-plan parsing papers/repos). Branch `exp/vlm-reader`.
 Data: the 5 real plans (`~/kelpod-data/real/user-feedback-2026-11-24/` 3 historic,
 `~/kelpod-data/real/din-web-2026-11-24/` 2 DIN web plans) plus val-synth for a regression check.

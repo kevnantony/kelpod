@@ -28,12 +28,17 @@ DEGRADE_RANGE = (0.0, 1.2)
 # own synthetic test seeds (100000-100049) and the dev benchmark seeds (0-9999).
 SYNTH_SPLITS: dict[str, dict] = {
     "val-synth": {"first_seed": 200_000, "n": 200, "style": "train", "family": "val"},
-    "test-synth": {"first_seed": 300_000, "n": 300, "style": "heldout", "family": "test-synth"},
+    # retired 2026-11-30 (held-out style v1 forbade the poche / cross-hatch walls of real historic
+    # plans); kept runnable for audits, style "heldout_v1" reproduces it bit for bit
+    "test-synth": {"first_seed": 300_000, "n": 300, "style": "heldout_v1", "family": "test-synth"},
+    "test-synth-v2": {
+        "first_seed": 400_000, "n": 300, "style": "heldout", "family": "test-synth-v2",
+    },
 }
 FRESH = {"n": 200, "style": "heldout", "family": "fresh"}
 # Splits that need data or renderers that are not frozen yet (see eval/README.md).
 PENDING_SPLITS: dict[str, dict] = {
-    "real-dev": {"family": "val", "kind": "proxy"},
+    "real-dev": {"family": "real-dev", "kind": "real-labelled"},
     "test-real": {"family": "test-real", "kind": "sealed"},
 }
 # Dataset splits (frozen by ``build_dataset_split``): sizes follow from the runtime budget
@@ -46,8 +51,12 @@ DATASET_SPLITS: dict[str, dict] = {
     "test-ood-resplan": {"family": "test-ood", "dataset": "resplan", "n": 150, "ids": "test"},
     "test-ood-cubicasa": {"family": "test-ood", "dataset": "cubicasa", "n": 200, "ids": "test"},
 }
-LOCKED_FAMILIES = ("test-synth", "test-ood", "test-real", "fresh")
-"""Families whose items are aggregates-only (every run is logged)."""
+LOCKED_FAMILIES = ("test-synth", "test-synth-v2", "test-ood", "test-real", "fresh")
+"""Families whose items are aggregates-only (every run is logged). ``test-synth`` is the retired
+v1 split: still locked (its hashes stay forbidden in training) but not run by default."""
+RETIRED_STATUS = "retired"
+VERIFIED_STATUSES = ("frozen", RETIRED_STATUS)
+"""Manifest statuses whose files are hash-verified."""
 
 
 def repo_root() -> Path:
@@ -437,8 +446,8 @@ def split_data_dir(manifest: dict) -> Path:
 
 
 def verify_manifest(manifest: dict) -> list[str]:
-    """Problems with a frozen split's files (empty list = all hashes match)."""
-    if manifest.get("status") != "frozen":
+    """Problems with a frozen (or retired) split's files (empty list = all hashes match)."""
+    if manifest.get("status") not in VERIFIED_STATUSES:
         return []
     d = split_data_dir(manifest)
     if not d.is_dir():
