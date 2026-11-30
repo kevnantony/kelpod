@@ -320,10 +320,21 @@ def crash_row(task: dict, error: str) -> dict:
         gt = PlanGraph.model_validate(json.loads(Path(task["gt"]).read_text())["graph"])
         score = scalefree_panel if task.get("scoring") == "scale-free" else plan_panel
         row["panel"] = score(None, gt, runtime_s=None, ifc_ok=False)
+        row["diag"] = diagnostic_row(None, gt, task.get("scoring"), {})
     else:
         row["panel"] = proxy_panel(None, runtime_s=None, ifc_ok=False)
     row["error"] = error
     return row
+
+
+def diagnostic_row(pred, gt, scoring: str | None, diag: dict) -> dict:
+    """Per-plan inputs of the diagnostic aggregates (never used by a decision rule)."""
+    out = {"min_iou": diag.get("min_iou"), "scale_source": None, "scale_err": None}
+    if pred is not None:
+        out["scale_source"] = str(getattr(pred.scale_source, "value", pred.scale_source))
+        if scoring != "scale-free" and gt.m_per_px:
+            out["scale_err"] = abs(pred.m_per_px / gt.m_per_px - 1.0)
+    return out
 
 
 def run_task(task: dict) -> dict:
@@ -370,7 +381,9 @@ def run_task(task: dict) -> dict:
         if task["gt"]:
             gt = PlanGraph.model_validate(json.loads(Path(task["gt"]).read_text())["graph"])
             score = scalefree_panel if task.get("scoring") == "scale-free" else plan_panel
-            row["panel"] = score(pred, gt, runtime_s=runtime, ifc_ok=ifc_ok)
+            diag: dict = {}
+            row["panel"] = score(pred, gt, runtime_s=runtime, ifc_ok=ifc_ok, diag=diag)
+            row["diag"] = diagnostic_row(pred, gt, task.get("scoring"), diag)
         else:
             row["panel"] = proxy_panel(pred, runtime_s=runtime, ifc_ok=ifc_ok)
         if not result.get("ok"):
@@ -485,12 +498,14 @@ def _seed_for(*parts: str) -> int:
 def compare(rows: list[dict], splits: list[dict], pairs: list, commits: dict) -> dict:
     """Per split and per (key, candidate side, baseline side): Δ with CI for every panel metric.
     Paired bootstrap over the plans the two sides share. ``commits[key]`` seeds the bootstrap."""
+    from kelpod.evaluation.diagnostics import diagnostic_aggregates
     from kelpod.evaluation.panel import METRICS, PROXY_METRICS
     from kelpod.evaluation.stats import compare_metric
 
-    by = {}
+    by, dby = {}, {}
     for r in rows:
         by.setdefault((r["split"], r["side"]), {})[r["id"]] = r["panel"]
+        dby.setdefault((r["split"], r["side"]), {})[r["id"]] = r.get("diag")
     out: dict = {}
     for side, cside, bside in pairs:
         res = {}
@@ -516,6 +531,11 @@ def compare(rows: list[dict], splits: list[dict], pairs: list, commits: dict) ->
                 "ids": ids,
                 "c": c,
                 "b": b,
+                "diagnostics": diagnostic_aggregates(
+                    s["kind"],
+                    [(c[i], dby[(name, cside)].get(i)) for i in ids],
+                    [(b[i], dby[(name, bside)].get(i)) for i in ids],
+                ),
             }
         out[side] = res
     return out
@@ -595,6 +615,7 @@ def _fmt(v, rel=False):
 
 
 def markdown(res: dict, decisions: dict, meta: dict) -> str:
+    from kelpod.evaluation.diagnostics import diagnostics_markdown
     from kelpod.evaluation.stats import regression
 
     lines = [
@@ -636,6 +657,7 @@ def markdown(res: dict, decisions: dict, meta: dict) -> str:
                 f"{_p95_flag(r)} |"
             )
             lines.append("")
+            lines += diagnostics_markdown(r["diagnostics"])
     lines += ["### Promotion rule (§4)", ""]
     for side, dec in decisions.items():
         for rule in dec["rules"]:
@@ -1108,6 +1130,9 @@ def merge_phase(run_dir: Path, job_id: str) -> int:
                         n: {m: d.to_dict() for m, d in r["deltas"].items()} for n, r in sp.items()
                     }
                     for side, sp in res.items()
+                },
+                "diagnostics": {
+                    side: {n: r["diagnostics"] for n, r in sp.items()} for side, sp in res.items()
                 },
                 "plans": rows,
             },

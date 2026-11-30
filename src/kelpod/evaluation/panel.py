@@ -392,6 +392,7 @@ def scalefree_panel(
     *,
     runtime_s: float | None = None,
     ifc_ok: bool | None = None,
+    diag: dict | None = None,
 ) -> dict[str, float | None]:
     """Panel for plans without a metric scale (CubiCasa5k): every metric that needs metres is
     ``None`` (``SCALEFREE_NA``). Rooms are compared after :func:`similarity_align`. Correct-closed
@@ -410,6 +411,8 @@ def scalefree_panel(
         out.update(correct_closed=0.0, room_iou=0.0, room_precision=0.0, room_recall=0.0)
         return out
     ious = room_ious(al, gt)
+    if diag is not None:
+        diag["min_iou"] = float(min(ious)) if ious else None
     pr = [r for r in al.rooms if _valid_room(r.polygon)]
     # precision / recall at IoU 0.5 as in compare_to_ground_truth (room_iou_threshold default)
     cmp = compare_to_ground_truth(al, gt, align="none", wall_tol_m=WALL_TOL_M)
@@ -449,14 +452,19 @@ def plan_panel(
     *,
     runtime_s: float | None = None,
     ifc_ok: bool | None = None,
+    diag: dict | None = None,
 ) -> dict[str, float | None]:
-    """Full §3 panel for one plan; ``pred=None`` = crash."""
+    """Full §3 panel for one plan; ``pred=None`` = crash. If ``diag`` is a dict, the minimum GT
+    room IoU (a correct-closed condition the panel does not keep) is stored in it for the
+    diagnostic aggregates (``kelpod.evaluation.diagnostics``); it never changes the panel."""
     if pred is None:
         return crash_panel(gt)
     cmp = compare_to_ground_truth(pred, gt, wall_tol_m=WALL_TOL_M)
     al = _shift(pred, cmp.offset_m)
     closed = closure_metrics(pred).is_closed
     ious = room_ious(al, gt)
+    if diag is not None:
+        diag["min_iou"] = float(min(ious)) if ious else None
     total_err = cmp.total_area_error if cmp.total_area_error is not None else 1.0
     correct = (
         closed
