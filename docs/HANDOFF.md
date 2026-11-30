@@ -21,6 +21,10 @@ and decide about promotion under the protocol.
   That is an eval change: do it on an `eval/*` branch, show identical numbers to a serial run on
   one small split, then merge it like the other eval fixes. Do not touch a gate that is running.
 - Validation runs (2.4 h each today): same idea, one job per split.
+- Submit the parallel shard jobs (locked and validation runs) with `-p pascal,volta,ampere` (CPU
+  work only; Slurm picks whichever partition has room). On 2026-11-30 the historic-v3 gate queued
+  on `pascal` (2 shards at a time) while volta and ampere had ~420 idle CPUs; Kevin's session moved
+  the 8 queued shards there (partition only; same code and plans, so same numbers).
 
 ## Pause 2026-11-25 to 2026-11-28 (resumed 2026-11-29)
 
