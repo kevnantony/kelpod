@@ -20,13 +20,19 @@ def convert(
     page_index: int = 0,
     ocr_backend: str = "rapidocr",
     segment_backend: str | None = None,
+    vlm: bool | None = None,
 ) -> PipelineResult:
     """Convert one floor-plan scan to a closed IFC model (one page = one storey for now).
 
     ``segment_backend=None`` uses the run configuration (``kelpod-run.toml``), default
     ``"learned"``. The learned backend takes its checkpoint from :mod:`kelpod.runconfig` and fails
     with :class:`kelpod.runconfig.CheckpointError` if there is none (no silent fallback);
-    pass ``segment_backend="classical"`` to use the OpenCV baseline."""
+    pass ``segment_backend="classical"`` to use the OpenCV baseline.
+
+    ``vlm`` (experiment D, default off; ``None`` reads ``KELPOD_VLM=1``): a vision-language model
+    reads the plan (:mod:`kelpod.vlm`) and its reading constrains the geometry step."""
+    import os
+
     from kelpod.runconfig import default_segment_backend, resolve_checkpoint
 
     backend = segment_backend or default_segment_backend()
@@ -46,7 +52,10 @@ def convert(
     page = pages[page_index]
     seg = timed("segment", segmenter.segment, page)
     ann = timed("ocr", ocr.run, page, backend=ocr_backend)
-    graph = timed("geometry", geometry.run, page, seg, ann)
+    hints = None
+    if vlm or (vlm is None and os.environ.get("KELPOD_VLM") == "1"):
+        hints = timed("vlm", _vlm_hints, source, page, page_index, dpi)
+    graph = timed("geometry", geometry.run, page, seg, ann, vlm=hints)
     model = timed(
         "model", export.build_model, graph, storey_height_m=storey_height_m, name=Path(source).stem
     )
@@ -56,3 +65,14 @@ def convert(
     return PipelineResult(
         source=str(source), graph=graph, model=model, export=result, timings=timings
     )
+
+
+def _vlm_hints(source, page, page_index: int, dpi: float):
+    from kelpod.vlm.apply import VlmHints, parts
+    from kelpod.vlm.reading import read_plan, vlm_image
+
+    reading = read_plan(vlm_image(source, page_index, dpi))
+    hints = VlmHints(reading, page.width, page.height, parts=parts())
+    if not reading.ok:
+        hints.notes.append(f"VLM: no reading ({reading.error}); geometry as without the VLM.")
+    return hints
