@@ -82,3 +82,24 @@ def test_torchscript_checkpoint_roundtrip(tmp_path):
     seg = LearnedSegmenter(weights=path, tile=256).segment(_page(300, 330))
     assert seg.wall_mask.shape == (300, 330)
     assert seg.backend == "learned"
+
+
+def test_band_thickness_excludes_boundary_pixel():
+    """A band of n pixel rows is a wall of n - edge_px pixels (training masks are filled polygons
+    whose boundary pixels belong to the wall), for any stroke width; edge_px=0 keeps n."""
+    from kelpod.segment.learned import PostParams
+
+    lab = np.zeros((300, 800), np.uint8)
+    cv2.rectangle(lab, (30, 30), (770, 270), ROOM, -1)
+    lab[0:300, 0:20] = WALL
+    lab[100:122, 20:800] = WALL  # 22 rows
+    page = _page(*lab.shape)
+    th = [w.thickness_px for w in masks_to_segmentation(lab, page).walls if w.p0[1] == w.p1[1]]
+    th0 = [
+        w.thickness_px
+        for w in masks_to_segmentation(lab, page, params=PostParams(edge_px=0.0)).walls
+        if w.p0[1] == w.p1[1]
+    ]
+    assert th and th0
+    assert max(th0) - max(th) == pytest.approx(1.0, abs=0.01)
+    assert max(th) == pytest.approx(21.0, abs=0.01)

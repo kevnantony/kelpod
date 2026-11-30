@@ -190,6 +190,11 @@ class PostParams:
     """A free-space region is a room if at least this share of it is predicted as room interior."""
     exterior_min_th_m: float = 0.20
     drywall_max_th_m: float = 0.15
+    edge_px: float = 1.0
+    """Pixels that a predicted wall band is wider than the wall: the training masks are filled
+    polygons whose boundary pixels belong to the wall, so a band of n pixel rows is a wall of n - 1
+    pixels. Measured on dev plans without thickness snapping: +1.56 cm = 1.2 px at 200 dpi,
+    independent of the stroke width. Subtracted from every band thickness."""
 
 
 def _profile_runs(comp: np.ndarray, orient: str, tol: float, min_len: int):
@@ -240,6 +245,7 @@ def _runs_from_mask(mask: np.ndarray, orient: str, px, p: PostParams) -> list[_R
             continue
         comp = lab[y : y + h, x : x + w] == i
         for a0, a1, c, th in _profile_runs(comp, orient, tol=max(2.0, px(0.03)), min_len=4):
+            th = max(th - p.edge_px, 1.0)
             if th < px(p.min_wall_m) or th > px(p.max_wall_m):
                 continue
             off_a, off_c = (x, y) if orient == H else (y, x)
