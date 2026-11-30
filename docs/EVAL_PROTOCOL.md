@@ -163,6 +163,11 @@ scale came from `scale_source="ground_truth"`.
 - cherry-pick splits or seeds;
 - report val numbers as test numbers.
 
+A PASS needs a completed merge: `promotion_check.sh` requires the merge's `decision.json` and one
+new `PASS` line in `eval/TEST_LOG.md` for the candidate, so failed or cancelled jobs can never pass.
+Candidate result fields unknown to main's contract are dropped (and reported) before scoring; no
+metric, threshold or GT handling changes (see `eval/README.md`).
+
 If an agent finds a flaw in the protocol, it writes up the flaw and fixes it on an `eval/*` branch.
 It never exploits it.
 

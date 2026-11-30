@@ -161,3 +161,137 @@ def test_finished_shard_is_not_rerun(tmp_path):
     before = le.shard_path(run, 0).read_text()
     assert le.worker_phase(run, 0, 1) == 0
     assert le.shard_path(run, 0).read_text() == before
+
+
+# --- gate integrity: no PASS without a completed merge decision; tolerant scoring --------------
+
+
+def _locked_plan(tmp_path, shards, name):
+    """Same plan, but kind=locked so that the merge can decide PASS/FAIL."""
+    run = _make_plan(tmp_path, shards, name)
+    plan = json.loads((run / le.PLAN_FILE).read_text())
+    plan.pop("digest")
+    plan.update(kind="locked", smoke=False, branch="eval/test")
+    le._write_json_atomic(run / le.PLAN_FILE, {**plan, "digest": le._digest(plan)})
+    return run
+
+
+def test_check_refuses_unfinished_runs(tmp_path, capsys):
+    run = _make_plan(tmp_path, 2, "c")
+    assert le.check_phase(run) == 2  # nothing ran
+    _run(run, 2)
+    assert le.check_phase(run) == 2  # shards done, merge never ran
+    assert "merge did not finish" in capsys.readouterr().out
+    le.shard_path(run, 1).unlink()
+    assert le.check_phase(run) == 2
+    assert "shard 1 missing" in capsys.readouterr().out
+
+
+def test_check_after_merge_and_require_pass(tmp_path):
+    smoke = _make_plan(tmp_path, 2, "s")
+    _run(smoke, 2)
+    assert le.merge_phase(smoke, "9") == 0
+    assert le.check_phase(smoke) == 0
+    assert le.check_phase(smoke, require_pass=True) == 1  # a smoke run is never a PASS
+    dec = json.loads((smoke / le.DECISION_FILE).read_text())
+    assert dec["log_line"] in (tmp_path / "s" / "TEST_LOG.md").read_text().splitlines()
+    # a decision whose log line is missing from the log is refused
+    (tmp_path / "s" / "TEST_LOG.md").write_text("| other |\n")
+    assert le.check_phase(smoke) == 2
+
+
+def test_failed_merge_decision_file_absent_means_no_pass(tmp_path):
+    run = _locked_plan(tmp_path, 1, "l")
+    _run(run, 1)
+    (run / le.DECISION_FILE).write_text("{}")  # forged / stale file
+    assert le.check_phase(run, require_pass=True) == 2
+
+
+def _fake_sbatch(tmp_path):
+    d = tmp_path / "bin"
+    d.mkdir(exist_ok=True)
+    sb = d / "sbatch"
+    sb.write_text("#!/bin/sh\necho 4242\nexit 0\n")  # submits nothing, reports success
+    sb.chmod(0o755)
+    return d
+
+
+def _slurm(tmp_path, run):
+    import os
+    import subprocess
+
+    env = {**os.environ, "PATH": f"{_fake_sbatch(tmp_path)}:{os.environ['PATH']}"}
+    return subprocess.run(
+        [str(ROOT / "scripts" / "locked_eval_slurm.sh"), "--shards", "2", "--run-dir", str(run),
+         "--", "--branch", "eval/test"],
+        env=env, capture_output=True, text=True, check=False,
+    )  # fmt: skip
+
+
+def test_slurm_script_refuses_when_merge_never_ran(tmp_path):
+    """All jobs 'failed', sbatch --wait still said 0: the script must not exit 0."""
+    run = _make_plan(tmp_path, 2, "z")
+    r = _slurm(tmp_path, run)
+    assert r.returncode != 0, r.stderr
+    _run(run, 2)  # shards finished but the merge job was cancelled
+    assert _slurm(tmp_path, run).returncode != 0
+    assert le.merge_phase(run, "1") == 0  # merge done: files now prove it
+    assert _slurm(tmp_path, run).returncode == 0
+
+
+def test_failing_plan_is_a_crash_not_a_shard_failure(tmp_path, monkeypatch):
+    run = _make_plan(tmp_path, 1, "f")
+    real = le.run_task
+
+    def boom(t):
+        raise RuntimeError("evaluator bug")
+
+    monkeypatch.setattr(le, "run_task", boom)
+    monkeypatch.setattr(
+        le, "ProcessPoolExecutor", __import__("concurrent.futures").futures.ThreadPoolExecutor
+    )
+    monkeypatch.setattr(le, "_pin_worker", lambda *a: None, raising=True)
+    sh = json.loads((run / le.PLAN_FILE).read_text())
+    assert sh["tasks"]
+    assert le.worker_phase(run, 0, 1) == 0
+    rows = json.loads(le.shard_path(run, 0).read_text())["rows"]
+    assert len(rows) == len(sh["tasks"]) and all(r["panel"]["crash"] == 1.0 for r in rows)
+    assert all("evaluator error" in r["error"] for r in rows)
+    monkeypatch.setattr(le, "run_task", real)
+
+
+def _tweak_result(tmp_path, k, fn):
+    p = tmp_path / f"res{k}.json"
+    d = json.loads(p.read_text())
+    fn(d["graph"])
+    p.write_text(json.dumps(d))
+
+
+def test_extra_candidate_field_is_scored_and_reported(tmp_path):
+    ref = _make_plan(tmp_path, 1, "ref")
+    _run(ref, 1)
+    assert le.merge_phase(ref, "-") == 0
+    run = _make_plan(tmp_path, 1, "x")
+    _tweak_result(tmp_path, 0, lambda g: [r.update(exterior=False) for r in g["rooms"]])
+    _tweak_result(tmp_path, 1, lambda g: g.update(brand_new_top=1))
+    _run(run, 1)
+    assert le.merge_phase(run, "-") == 0
+    res = json.loads((run / "results.json").read_text())
+    note = [n for n in res["meta"]["notes"] if "dropped before scoring" in n]
+    assert len(note) == 1 and "rooms[].exterior" in note[0] and "brand_new_top" in note[0]
+    # only the plans with extras differ in rows; every panel is as scored without the extra fields
+    a, b = _quality(ref), _quality(run)
+    assert a == b
+
+
+def test_invalid_result_is_a_per_plan_crash(tmp_path):
+    run = _make_plan(tmp_path, 1, "i")
+    _tweak_result(tmp_path, 2, lambda g: g["rooms"][0].update(polygon="not a polygon"))
+    _run(run, 1)
+    assert le.merge_phase(run, "-") == 0
+    rows = {
+        (r["id"], r["side"]): r for r in json.loads((run / "results.json").read_text())["plans"]
+    }
+    bad = rows[("i2", "cand0")]
+    assert bad["panel"]["crash"] == 1.0 and "invalid result" in bad["error"]
+    assert rows[("i1", "cand0")]["panel"]["crash"] == 0.0
