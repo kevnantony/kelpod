@@ -15,6 +15,11 @@ Hypothesis, change, data, GPU hours (with justification), results, decision. App
   No decision, no TEST_LOG line, budget not used. **Not promoted.**
 - Fixing both eval bugs on eval/gate-integrity (PASS only with a completed merge decision and a new
   TEST_LOG line; tolerant scoring of new optional result fields). Then rerun the historic-v3 gate.
+- **Locked run 1 of 2 (2026-11-30, job 130932, valid; dropped field `rooms[].exterior`): FAIL.**
+  Neutral on the protocol splits, as expected: primary correct-closed +0.3 / +0.4 pp (CI incl. 0),
+  room IoU -0.007 / -0.001, edit cost +1 %; seed 1 flags room_count_error on fresh. Its gains are
+  on real historic plans, which no frozen split contains. One locked run left; not rerun until the
+  founders decide how real-plan gains are promoted (README question).
 
 ## ood-geometry -> PROMOTED as baseline-v2 (2026-11-29)
 

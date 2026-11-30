@@ -9,7 +9,7 @@ See [KELPOD_CONTEXT.md](KELPOD_CONTEXT.md) for the product and
 <!-- status:start (kept current by the lead agent; see CLAUDE.md) -->
 ## Status
 
-_Last updated: 2026-11-30 08:45 CET. Numbers are synthetic unless marked "real"._
+_Last updated: 2026-11-30 14:31 CET. Numbers are synthetic unless marked "real"._
 
 **Done**
 - **`baseline-v2` on `main` (29 Nov):** loose wall ends are now closed when that closes a room.
@@ -26,13 +26,16 @@ _Last updated: 2026-11-30 08:45 CET. Numbers are synthetic unless marked "real".
   meets it (please review).
 
 **Doing now**
-- Fixing two evaluation bugs found while gating `exp/historic-v3` (historic plans on top of
-  baseline-v2):
-  - the parallel gate printed "PASS" although no decision had been made;
-  - the scorer crashed on a new optional field in the candidate's results.
-
-  That result is invalid; nothing was merged. Real dev, 3 historic plans: Tafel 71 room IoU
-  0.00 -> 0.73 / 0.37, Gundel 0.04 -> 0.37 (real, agent labels).
+- `exp/historic-v3` (historic plans on top of baseline-v2) **failed** its valid locked run.
+  - It is neutral on the synthetic and dataset test splits (+0.3 pp, within noise).
+  - Its gains are on your real historic plans (real, agent labels): Tafel 71 room IoU 0.00 -> 0.73
+    and 0.00 -> 0.37, Gundel 0.04 -> 0.37.
+  - The protocol cannot see real plans yet, so it stays unmerged. **This is now the main
+    blocker:** see the first question below.
+- Evaluation fixes merged today:
+  - the gate can no longer report PASS without a decision;
+  - new optional result fields no longer crash scoring;
+  - evaluation shards now also run on the volta and ampere CPUs.
 - Experiment D (vision-language reader) runs in its own agent job.
 
 **Questions for you**
