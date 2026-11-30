@@ -35,13 +35,15 @@ def corrupt(ann, scenario: str, seed: int):
 
 def dump(a):
     from kelpod import clean, ocr, segment
-    from kelpod.runconfig import default_segment_backend
+    from kelpod.runconfig import default_segment_backend, resolve_checkpoint
     items = sorted(Path(a.data).expanduser().glob("h*"))[: a.n]
+    backend = default_segment_backend()
+    segmenter = (segment.LearnedSegmenter(weights=resolve_checkpoint().path)
+                 if backend == "learned" else segment.get_segmenter(backend))
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     for it in items:
         page = clean.run(it / "plan.pdf", dpi=200.0, plan_scale=100.0)[0]
-        backend = default_segment_backend()
-        seg = segment.run(page, backend=backend)
+        seg = segmenter.segment(page)
         ann = ocr.run(page, backend="rapidocr")
         pickle.dump((it.name, str(it), page, seg, ann), (out / f"{it.name}.pkl").open("wb"))
         print(it.name, flush=True)
