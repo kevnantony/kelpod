@@ -37,6 +37,14 @@ Hypothesis, change, data, GPU hours (with justification), results, decision. App
   0.025 -> 0.775 (total area error 43 % -> 5.7 %, the stamps overrule the wrong dimensions in
   35 of 40; the rest are still wrong). The robustness is real but only visible when scale is
   attacked; it is not shown to matter for the held-out failure.
+- **Val smoke (4 val splits, both seeds, run 2026-11-30 18:40, synthetic / re-rendered vector / real
+  CubiCasa; 8 shards x 8 CPUs, about 3.5 h wall, about 220 CPU-h on pascal):** val-synth
+  correct-closed 0.980 -> 0.990 (seed 2: 0.975 -> 0.985), room IoU +0.003 [+0.002, +0.004], total area
+  error -7 %; val-swiss / val-resplan / val-cubicasa unchanged (room IoU within CI; cubicasa closed
+  0.03 -> 0.02, CI [-0.03, 0]). **Rule-3 flags: ext_wall_length_error and gross_volume_error on
+  val-synth, both seeds (0.0001 -> 0.0002 and 0.0003 -> 0.0004, +34 to +49 %, tiny in absolute
+  terms), caused by chain decoding moving exterior lengths by about 0.02 %.** Not fixed in this
+  branch; a gate would fail on it. Runtime +4 to +7 %.
 - **Not tested:** whether the real cause of 0.68-0.70 is room IoU / thickness / hatching style (the
   area condition is only one candidate). A next diagnosis needs a dev proxy that reproduces it.
 
