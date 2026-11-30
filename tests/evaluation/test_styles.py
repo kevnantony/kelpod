@@ -101,11 +101,15 @@ def test_heldout_v1_is_reproducible_and_differs_from_v2():
     assert generate(300017, 0.8, style="heldout_v1").style == a.style
 
 
-# sha256 prefixes of the default (train style) output, recorded on main before held-out v2 existed
+# sha256 prefixes of the default (train style) output: image bytes, and the ground truth serialised
+# without default-valued fields (so a candidate adding an optional contract field with a default,
+# e.g. Room.exterior=False, does not change it; any change of geometry or labels still does).
+# Recorded on main, whose full serialisation equals the pre-v2 values 29a43707b631716c /
+# db1eb6491444dac9 / 648f781441405cf4.
 DEFAULT_HASHES = {
-    "0-0.0": ("fcecffb2c7cca08c", "29a43707b631716c"),
-    "7-0.8": ("125f5d2570f9ac9c", "db1eb6491444dac9"),
-    "300017-1.2": ("96bd00099da33ee4", "648f781441405cf4"),
+    "0-0.0": ("fcecffb2c7cca08c", "8611a885088cb6f4"),
+    "7-0.8": ("125f5d2570f9ac9c", "d0f49d18357049cb"),
+    "300017-1.2": ("96bd00099da33ee4", "24899f9748a99cad"),
 }
 
 
@@ -116,7 +120,9 @@ def test_default_output_is_byte_identical_to_before_v2():
         p = generate(seed, d)
         got = (
             hashlib.sha256(p.image.tobytes()).hexdigest()[:16],
-            hashlib.sha256(p.model_dump_json(indent=1).encode()).hexdigest()[:16],
+            hashlib.sha256(
+                p.model_dump_json(indent=1, exclude_defaults=True).encode()
+            ).hexdigest()[:16],
         )
         assert got == DEFAULT_HASHES[f"{seed}-{d}"]
 
