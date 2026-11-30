@@ -34,6 +34,7 @@ frozen split.
 |---|---|---|
 | **dev** | Anything: synthetic plans from any seed, training-set samples | Freely, per item |
 | **val** | Frozen: 200 synthetic plans (degrade 0 to 1.2, mixed layouts), 100 rendered Swiss Dwellings, 100 ResPlan-FP, 100 CubiCasa5k val. Once real plans exist: about 20 real dev pages. | Per item, for model selection and debugging |
+| **real-dev** | Frozen 2026-12-01: the 5 real plan images (3 historic, 2 DIN web plans) with **agent-made** labels (rooms, walls, scale; not human-corrected). Tafel 71 is a sheet whose 2 labelled sub-plans count as items, so there are **6 scored items** from the 5 images. Images stay outside git (licence unchecked); the manifest holds image and label hashes. Used for rule b (§4) | Per item, freely (it is a dev set); it is **not** a test split |
 | **test-synth-v2** | Frozen (2026-12-01): 300 synthetic plans in the **held-out style v2**. Its fonts, hatch spacings, line weights and scan-damage profiles are flagged test-only in the generator and must never be sampled for training (§7 lists them). Replaces test-synth. | Aggregates only, through `promotion_check.sh` |
 | ~~test-synth~~ (v1) | **Retired 2026-11-30** (manifest status `retired`, §7). 300 plans in held-out style v1. Not run by default; still hash-verified, still a locked split for the leak check, and runnable by name for audits | Aggregates only |
 | **test-ood** | Frozen: CubiCasa5k test split; Swiss Dwellings held out **by building ID**, so no apartment from a test building is in training; the frozen ResPlan-FP test split | Aggregates only |
@@ -113,6 +114,41 @@ A candidate is promoted only if **all** of the following hold:
    once per seed too; unmatched seeds: every pair, the worst pair counts).
 6. **Budget.** At most **2 locked runs per experiment branch**. Further tries need a new branch with a
    new idea, recorded in `docs/EXPERIMENTS.md`. This prevents trying until a lucky draw passes.
+
+### Rule b: temporary real-plan route (Kevin, 2026-11-30)
+
+Rule 2 (a gain on the primary split) is hard to meet for changes that help real plans but not the
+synthetic and dataset splits. Until **test-real has at least 40 human-corrected pages** (then this
+rule is removed and rule 2 uses test-real), a candidate may instead be promoted under **rule b**
+(`promotion_check.sh --rule-b`, `locked_eval.py --rule b`). It replaces rules 2 and 4; all others
+stay. A candidate is promoted under rule b only if **all** hold:
+
+1. **Integrity** (rule 1), **budget** (rule 6: the run counts as one of the 2 locked runs) and
+   **seed stability** (rule 5) as before.
+2. **No hidden regression on the test splits:** rule 3, unchanged, on every test-synth-v2, test-ood and
+   fresh split, for every seed. (The real-dev split is not part of rule 3; it has its own test below.)
+3. **Real-dev improves:** on the 6 real-dev items, mean room IoU rises by more than ε = 0.005,
+   mean closure does not fall by more than ε (a rise is reported, not required, because closure can
+   already be 1.0), **and** no item's room IoU or closure falls by more than ε. *This is the lead's
+   reading of Kevin's decision of 2026-11-30 ("improves room IoU and closure"), to be confirmed.* Room IoU is the
+   Hungarian-matched IoU at the scale the pipeline reports (translation-only alignment); closure is
+   the share of predicted rooms that are valid closed polygons. Scale-free IoU, room count and scale
+   error are reported per item but do not gate. ε = 0.005 is half the rule 3 IoU tolerance: far above
+   float noise (the pipeline is deterministic on one machine) and below any change a person would
+   see, so noise can neither fail an item nor create a gain. Both sides run on the same machine.
+4. For a trained candidate, 2 and 3 must hold for the **worse seed** (every seed pair).
+
+Rules 2 and 4 are still computed and printed, marked "report only under rule b". The TEST_LOG line
+starts its headline cell with `[rule b]`, `decision.json` records `"rule": "b"`, the report says so,
+and the promotion merge message and tag say so (`baseline-vN-ruleb`). `promotion_check.sh --rule-b`
+fails a PASS whose TEST_LOG line lacks the `[rule b]` tag.
+
+**What rule b does not show.** The real-dev labels are made by an agent, not corrected by a person,
+and there are only 6 items: a pass is evidence of "not broken on synthetic/dataset plans and
+better on these real plans", not of a significant gain on real plans. The 5 plans are also the dev
+set that experiments look at per item, so selection on them is possible; the 2-run budget and the
+no-regression splits limit that, they do not remove it. Rule b ends as soon as test-real has 40
+human-corrected pages.
 
 Small, safe changes (refactors, speed-ups, bug fixes with no metric change) may be merged when they
 show no regression under rule 3 and pass rules 1 and 6. They are not counted as a new baseline

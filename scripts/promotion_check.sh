@@ -4,12 +4,24 @@
 #   scripts/promotion_check.sh exp/<name> --no-eval  integrity checks only
 #   scripts/promotion_check.sh exp/<name> --slurm    same, locked evaluation in parallel on the
 #                                                    pascal nodes (scripts/locked_eval_slurm.sh)
+#   ... --rule-b (with any of the above)             promotion rule b (EVAL_PROTOCOL §4): no regression
+#                                                    on the test splits AND the real-dev plans improve.
+#                                                    Temporary, until test-real has >= 40 human pages.
 # The locked evaluation is scripts/locked_eval.py (built on an eval/* branch; see the protocol).
 # Exit 0 = may be promoted; anything else = do not merge.
 set -u
-CAND=${1:?usage: promotion_check.sh <branch> [--no-eval|--slurm]}
-MODE=${2:-}
-SLURM=0; [ "$MODE" = "--slurm" ] && { SLURM=1; MODE=""; }
+CAND=${1:?usage: promotion_check.sh <branch> [--no-eval|--slurm] [--rule-b]}
+shift
+MODE=""; SLURM=0; RULE=default; RULE_ARGS=()
+for a in "$@"; do
+  case "$a" in
+    --no-eval) MODE="--no-eval" ;;
+    --slurm) SLURM=1 ;;
+    --rule-b) RULE=b; RULE_ARGS=(--rule b) ;;
+    *) echo "unknown option $a" >&2; exit 64 ;;
+  esac
+done
+[ "$RULE" = b ] && echo "PROMOTION RULE b (temporary real-plan rule, EVAL_PROTOCOL §4): a PASS is tagged and logged as rule b"
 REPO=$(cd "$(dirname "$0")/.." && pwd); cd "$REPO"
 fail=0; bad() { echo "FAIL: $*"; fail=1; }
 git fetch -q origin
@@ -62,10 +74,10 @@ if [ $fail -eq 0 ] && [ "$MODE" != "--no-eval" ]; then
     RUND="$HOME/kelpod-runs/locked/$(date -u +%Y%m%d-%H%M%S)_${CAND//\//-}"; mkdir -p "$(dirname "$RUND")"
     if [ $fail -eq 0 ] && [ $SLURM -eq 1 ]; then
       (cd "$REPO" && "$REPO/scripts/locked_eval_slurm.sh" --script "$WT/scripts/locked_eval.py" --run-dir "$RUND" -- \
-        --candidate "$WT" --baseline "$WB" --branch "$CAND" --log "$REPO/eval/TEST_LOG.md") || bad "promotion rule not met"
+        --candidate "$WT" --baseline "$WB" --branch "$CAND" --log "$REPO/eval/TEST_LOG.md" ${RULE_ARGS[@]+"${RULE_ARGS[@]}"}) || bad "promotion rule not met"
     elif [ $fail -eq 0 ]; then
       (cd "$REPO" && uv run --quiet python "$WT/scripts/locked_eval.py" --run-dir "$RUND" \
-        --candidate "$WT" --baseline "$WB" --branch "$CAND" --log eval/TEST_LOG.md) || bad "promotion rule not met"
+        --candidate "$WT" --baseline "$WB" --branch "$CAND" --log eval/TEST_LOG.md ${RULE_ARGS[@]+"${RULE_ARGS[@]}"}) || bad "promotion rule not met"
     fi
     # A PASS needs evidence independent of the exit codes above: a decision file written by the
     # merge for this run AND exactly one new TEST_LOG line for this candidate saying PASS.
@@ -75,6 +87,9 @@ if [ $fail -eq 0 ] && [ "$MODE" != "--no-eval" ]; then
         || bad "no completed merge decision (decision.json) with PASS for this run"
       [ "$n2" -eq $((n + 1)) ] || bad "TEST_LOG has $n2 lines for $CAND, expected $((n + 1))"
       grep "| $CAND |" eval/TEST_LOG.md | tail -1 | grep -q "| PASS |" || bad "last TEST_LOG line for $CAND is not a PASS"
+      if [ "$RULE" = b ]; then
+        grep "| $CAND |" eval/TEST_LOG.md | tail -1 | grep -q "\[rule b\]" || bad "rule b PASS is not tagged [rule b] in TEST_LOG"
+      fi
     fi
   else
     bad "scripts/locked_eval.py does not exist yet: build it on an eval/* branch first"
@@ -90,5 +105,8 @@ if [ "$MODE" != "--no-eval" ] && ! git -C "$REPO" diff --quiet -- eval/TEST_LOG.
   git -C "$REPO" commit -q -m "eval: locked run of $CAND (TEST_LOG)" -- eval/TEST_LOG.md \
     && git -C "$REPO" push -q origin HEAD || echo "WARNING: could not commit/push eval/TEST_LOG.md; do it by hand"
 fi
-[ $fail -eq 0 ] && echo "PASS: $CAND may be promoted" || echo "NOT PROMOTABLE: $CAND"
+if [ $fail -eq 0 ]; then
+  echo "PASS: $CAND may be promoted"
+  [ "$RULE" = b ] && echo "PASSED UNDER RULE b: merge message and tag must say so (tag baseline-vN-ruleb)"
+else echo "NOT PROMOTABLE: $CAND"; fi
 exit $fail

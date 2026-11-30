@@ -13,7 +13,8 @@ without a config runs exactly its defaults. A checkpoint reaches the pipeline on
 
 ``-I`` keeps the runner's directory and the user site off ``sys.path``, so ``import kelpod``
 resolves to the worktree under test. The runner imports nothing from ``kelpod.evaluation``;
-it only calls the public ``kelpod.pipeline.convert`` and writes the graph, the timings and the
+it only calls the public ``kelpod.pipeline.convert`` (``convert_all`` for real-dev sheets, if
+the pipeline has it) and writes the graph, the timings and the
 pipeline's own IFC check as JSON. The IFC file stays in the temp dir for an independent re-open.
 """
 
@@ -25,7 +26,11 @@ import time
 import traceback
 from pathlib import Path
 
-_OPTIONS = {"--segment-backend": "segment_backend", "--ocr-backend": "ocr_backend"}
+_OPTIONS = {
+    "--segment-backend": "segment_backend",
+    "--ocr-backend": "ocr_backend",
+    "--all-plans": "all_plans",
+}
 
 
 def _parse(argv: list[str]) -> tuple[Path, Path, dict[str, str]]:
@@ -45,10 +50,17 @@ def main(argv: list[str]) -> int:
     row: dict = {"ok": False}
     t0 = time.perf_counter()
     try:
-        from kelpod.pipeline import convert
+        from kelpod import pipeline
 
         t1 = time.perf_counter()
-        res = convert(src, Path("model.ifc"), **kwargs)
+        all_plans = kwargs.pop("all_plans", None) == "1"
+        if all_plans and hasattr(pipeline, "convert_all"):
+            # real-dev sheets: every plan the pipeline finds on the page (no IFC file)
+            results = pipeline.convert_all(src, None, all_plans=True, **kwargs)
+            res = results[0]
+            row["graphs"] = [json.loads(r.graph.model_dump_json()) for r in results]
+        else:
+            res = pipeline.convert(src, Path("model.ifc"), **kwargs)
         row["runtime_s"] = time.perf_counter() - t1
         row["import_s"] = t1 - t0
         row["graph"] = json.loads(res.graph.model_dump_json())

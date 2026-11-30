@@ -1,11 +1,90 @@
 {
  "manifest_version": 1,
  "split": "real-dev",
- "status": "pending",
- "kind": "proxy",
- "family": "val",
- "created_utc": "2026-11-24 01:34",
- "note": "~/kelpod-data/real/dev does not exist yet",
- "n_items": 0,
- "items": []
+ "status": "frozen",
+ "kind": "real-labelled",
+ "family": "real-dev",
+ "created_utc": "2026-11-30 23:59",
+ "data_dir": "~/kelpod-data/real",
+ "label_source": "agent (Claude), not human-corrected",
+ "note": "5 real plan images = 6 scored items (Tafel 71 sheet: 2 labelled sub-plans count as items). Images outside git (licence unchecked); all labels are AGENT-made, not human-corrected. Temporary gate of promotion rule b until test-real has >= 40 human-corrected pages.",
+ "n_items": 10,
+ "items": [
+  {
+   "id": "user-feedback-2026-11-24/villa-garten-vorhof.jpg",
+   "sha256": "8f58ef6c221bd1655c2cd23381ae60ec01aca47a82a27804c1479d75f635764d",
+   "label": "user-feedback-2026-11-24/labels/villa-garten-vorhof.json",
+   "plans": [
+    null
+   ],
+   "label_source": "agent"
+  },
+  {
+   "id": "user-feedback-2026-11-24/labels/villa-garten-vorhof.json",
+   "sha256": "b5fec314310195fa4a0b0ceb95481e59afa49fedd01d1505e6527dde2262ca68",
+   "role": "label",
+   "label_source": "agent"
+  },
+  {
+   "id": "user-feedback-2026-11-24/villa-gundel-drempelgeschoss.jpg",
+   "sha256": "6f674c6e89dca5d64dc2bfb197a1c1e52fab52d8e8eeb9076e9d8a8da0d27c28",
+   "label": "user-feedback-2026-11-24/labels/villa-gundel-drempelgeschoss.json",
+   "plans": [
+    null
+   ],
+   "label_source": "agent"
+  },
+  {
+   "id": "user-feedback-2026-11-24/labels/villa-gundel-drempelgeschoss.json",
+   "sha256": "294ddaa946be84423e8a5bc80977d0e901327a6f195e27d54a9d735e56157121",
+   "role": "label",
+   "label_source": "agent"
+  },
+  {
+   "id": "user-feedback-2026-11-24/bauernhaeuser-oberbayern-1900-tafel71.jpg",
+   "sha256": "af5f04018d90dfb40f2df3e20ae303d6bf4b0c4e18e83a5e82f71b8396f65d9b",
+   "label": "user-feedback-2026-11-24/labels/bauernhaeuser-oberbayern-1900-tafel71.json",
+   "plans": [
+    2,
+    3
+   ],
+   "label_source": "agent"
+  },
+  {
+   "id": "user-feedback-2026-11-24/labels/bauernhaeuser-oberbayern-1900-tafel71.json",
+   "sha256": "2634e395b9d40542373f85203c08921f64298d1a297d2a0fe1c6443ae5d3034f",
+   "role": "label",
+   "label_source": "agent"
+  },
+  {
+   "id": "din-web-2026-11-24/efh-erdgeschoss-550.jpg",
+   "sha256": "c7a841e3498dd2f7cf3b3de6d58291debc2b0a36f03c2c8a4b5848350787ae7a",
+   "label": "din-web-2026-11-24/labels/efh-erdgeschoss-550.json",
+   "plans": [
+    null
+   ],
+   "label_source": "agent"
+  },
+  {
+   "id": "din-web-2026-11-24/labels/efh-erdgeschoss-550.json",
+   "sha256": "e7e3a1d8517b7bdda7718a1fde11eac99686c3655ec49cc2be70597da5359bb6",
+   "role": "label",
+   "label_source": "agent"
+  },
+  {
+   "id": "din-web-2026-11-24/positionsplan-fig134.png",
+   "sha256": "8f8947cf290b7014d9936ef4770862e8e74f67440eaaa7e3c3ed6ce1d35394f6",
+   "label": "din-web-2026-11-24/labels/positionsplan-fig134.json",
+   "plans": [
+    null
+   ],
+   "label_source": "agent"
+  },
+  {
+   "id": "din-web-2026-11-24/labels/positionsplan-fig134.json",
+   "sha256": "8ec2ef704abb2e38e476a4207077f35d07cb33bfb3795de2bd6ffd6d3a6d79bc",
+   "role": "label",
+   "label_source": "agent"
+  }
+ ]
 }

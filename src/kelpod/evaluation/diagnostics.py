@@ -100,7 +100,7 @@ def _delta(c, b):
 def diagnostic_aggregates(kind: str, cand: list, base: list) -> dict | None:
     """Per split: aggregates of both sides over the shared plans and Δ = candidate - baseline.
     Proxy/sealed splits have no ground truth, so no diagnostics."""
-    if kind in ("proxy", "sealed"):
+    if kind in ("proxy", "sealed", "real-labelled"):
         return None
     c, b = side_aggregate(cand), side_aggregate(base)
     if c is None or b is None:
