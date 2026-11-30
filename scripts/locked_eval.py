@@ -403,12 +403,16 @@ def run_task(task: dict) -> dict:
 
 def available_splits(manifests: dict, wanted: list[str] | None) -> tuple[list[dict], list[str]]:
     """Runnable splits (as descriptors) and notes about skipped ones."""
-    from kelpod.evaluation.splits import LOCKED_FAMILIES, split_data_dir
+    from kelpod.evaluation.splits import LOCKED_FAMILIES, RETIRED_STATUS, split_data_dir
 
     notes, out = [], []
     names = wanted or [n for n, m in manifests.items() if m.get("family") in LOCKED_FAMILIES]
     if wanted is None:
         names.append("fresh")
+        # retired splits (e.g. test-synth, held-out style v1) are not run unless asked for by name
+        for n in [n for n in names if manifests.get(n, {}).get("status") == RETIRED_STATUS]:
+            names.remove(n)
+            notes.append(f"{n}: retired, not run by default (--splits {n} runs it for an audit)")
     for n in names:
         if n == "fresh":
             out.append({"split": "fresh", "family": "fresh", "kind": "synth"})
@@ -416,7 +420,7 @@ def available_splits(manifests: dict, wanted: list[str] | None) -> tuple[list[di
         m = manifests.get(n)
         if m is None:
             notes.append(f"{n}: no manifest, skipped")
-        elif m["status"] != "frozen":
+        elif m["status"] not in ("frozen", RETIRED_STATUS):
             notes.append(f"{n}: {m['status']} ({m.get('note', '')}), skipped")
         elif not split_data_dir(m).is_dir():
             notes.append(f"{n}: data directory {split_data_dir(m)} missing, skipped")
@@ -762,13 +766,13 @@ def assign_shards(tasks: list[dict], shards: int) -> None:
 def plan_phase(args, run_dir: Path) -> int:
     """Resolve configs, check manifests/hashes/budget, build fresh, write ``plan.json``."""
     from kelpod.evaluation import run_config as rc
-    from kelpod.evaluation.splits import load_manifests, verify_manifest
+    from kelpod.evaluation.splits import LOCKED_FAMILIES, load_manifests, verify_manifest
 
     smoke = args.smoke or args.limit is not None
     manifests = load_manifests(HERE)
     splits, notes = available_splits(manifests, args.splits)
     families = {s["family"] for s in splits}
-    locked = bool(families & {"test-synth", "test-ood", "test-real", "fresh"})
+    locked = bool(families & set(LOCKED_FAMILIES))
     kind = "smoke" if smoke else "locked" if locked else "val"
     if kind == "locked":
         used = locked_runs_of(args.log, args.branch)
@@ -1017,7 +1021,7 @@ def check_phase(run_dir: Path, require_pass: bool = False) -> int:
 def merge_phase(run_dir: Path, job_id: str) -> int:
     """Check the shard results, then the same statistics, tables, decision and log as always."""
 
-    from kelpod.evaluation.stats import RuleResult, decide
+    from kelpod.evaluation.stats import GENERALISATION_SPLITS, RuleResult, decide
 
     plan = load_plan(run_dir)
     if (run_dir / MERGED_MARK).exists():
@@ -1060,7 +1064,7 @@ def merge_phase(run_dir: Path, job_id: str) -> int:
         fam_deltas = {}  # rule 4 counts families, each pooled over its splits (test-ood: 3 splits)
         for fam in sorted(set(fams.values())):
             members = [n for n, f in fams.items() if f == fam]
-            if fam in ("test-synth", "test-ood", "fresh") and members:
+            if fam in GENERALISATION_SPLITS and members:
                 fam_deltas[fam] = pooled(res[side], members, side, seed_commits)
         dec = decide(
             deltas, kinds, primary=primary, family_deltas=fam_deltas,

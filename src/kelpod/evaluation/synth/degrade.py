@@ -117,7 +117,9 @@ def _low_freq(h: int, w: int, rng: np.random.Generator, cells: int = 6) -> np.nd
 def apply_damage(
     img: np.ndarray, profile: str, strength: float, rng: np.random.Generator
 ) -> np.ndarray:
-    """Held-out scan-damage profile on top of :func:`degrade` (``scan`` = nothing extra)."""
+    """Held-out scan-damage profile on top of :func:`degrade` (``scan`` = nothing extra).
+
+    Held-out v2: ``aged``, ``waterdamage``; retired v1: ``diazo``, ``photocopy``, ``faded``."""
     if profile == "scan" or strength <= 0.0:
         return img
     s = min(float(strength), MAX_STRENGTH)
@@ -166,6 +168,47 @@ def apply_damage(
         breaks = cv2.GaussianBlur(breaks, (0, 0), 1.5)
         ink *= np.clip(1.0 - fade - 0.85 * breaks, 0.0, 1.0)
         out = 255.0 - 255.0 * ink
+    elif profile == "aged":
+        # held-out v2: yellowed (darkened) paper, foxing spots, browned edges, slightly browned ink
+        paper = 255.0 * (1.0 - 0.22 * s - 0.08 * s * _low_freq(h, w, rng, 7))
+        n_fox = int(rng.integers(40, 120) * s)
+        fox = np.zeros((h, w), np.float32)
+        for _ in range(n_fox):
+            r = int(rng.uniform(0.002, 0.008) * min(h, w)) + 1
+            cv2.circle(
+                fox,
+                (int(rng.uniform(0, w)), int(rng.uniform(0, h))),
+                r,
+                float(rng.uniform(0.3, 1.0)),
+                -1,
+            )
+        fox = cv2.GaussianBlur(fox, (0, 0), 2.0)
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        edge = np.minimum(np.minimum(xx, w - 1 - xx) / w, np.minimum(yy, h - 1 - yy) / h)
+        burn = np.clip(1.0 - edge / 0.06, 0.0, 1.0) ** 2
+        paper = paper - 255.0 * (0.30 * s * fox + 0.35 * s * burn)
+        ink *= 1.0 - 0.15 * s
+        out = np.clip(paper, 0.0, 255.0) * (1.0 - ink)
+        out += rng.normal(0.0, 2.0 + 3.0 * s, out.shape).astype(np.float32)
+    elif profile == "waterdamage":
+        # held-out v2: tide-line rings of old water stains, ink run (blur) inside them, and
+        # cockled paper (low-frequency brightness ripple)
+        wet = np.zeros((h, w), np.float32)
+        rings = np.zeros((h, w), np.float32)
+        for _ in range(max(1, int(round(rng.integers(1, 4) * s)))):
+            c = (int(rng.uniform(0.1, 0.9) * w), int(rng.uniform(0.1, 0.9) * h))
+            ax = (int(rng.uniform(0.08, 0.25) * w), int(rng.uniform(0.08, 0.25) * h))
+            ang = float(rng.uniform(0, 180))
+            cv2.ellipse(wet, c, ax, ang, 0, 360, 1.0, -1)
+            cv2.ellipse(rings, c, ax, ang, 0, 360, 1.0, max(2, int(0.002 * w)))
+        wet = cv2.GaussianBlur(wet, (0, 0), 0.01 * w)
+        rings = cv2.GaussianBlur(rings, (0, 0), 2.0)
+        run = cv2.GaussianBlur(ink, (0, 0), 3.0)
+        ink = ink * (1.0 - wet) + np.maximum(ink * 0.6, run * 1.6) * wet
+        ink = np.clip(ink, 0.0, 1.0)
+        ripple = _low_freq(h, w, rng, 14)
+        paper = 255.0 * (1.0 - 0.06 * s * ripple - 0.10 * s * wet - 0.30 * s * rings)
+        out = paper * (1.0 - ink)
     else:
         raise ValueError(f"unknown damage profile {profile!r}")
     return np.clip(out, 0, 255).astype(np.uint8)
