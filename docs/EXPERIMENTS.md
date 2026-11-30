@@ -2,6 +2,17 @@
 
 Hypothesis, change, data, GPU hours (with justification), results, decision. Append only.
 
+## collaborator docs (2026-11-30, branch docs/collaborator-onboarding, docs only)
+
+- **Why:** Arsha joins as a collaborator; she needs contribution rules (`AGENTS.md`), a history of
+  what was done and failed (`docs/PROGRESS.md`) and a setup guide whose commands were run
+  (`docs/SETUP.md`). No pipeline, model or evaluation change; nothing is promoted or merged.
+- **Job:** Slurm 131967 `kelpod-docs`, 2 CPUs, 8 GB, no GPU, on a compute node (not the login
+  node). Expected: under 1 CPU-h (one fresh clone, `uv sync`, two test runs, a few conversions).
+  Measured: about 0.3 CPU-h of CPU time (cgroup `cpu.stat` of the job when the files were
+  finished: 0.277 CPU-h; both test runs took 2 min 37 s and 5 min 35 s wall on the 2 CPUs); 0 GPU-h.
+- **Checked:** every command in SETUP.md from a fresh clone (details at the end of that file).
+
 ## historic-v3 gate (2026-11-30): INVALID run, false PASS (eval bug), not promoted
 
 - exp/historic-v3 (historic-v2 on baseline-v2; door-gap bridging + close_free_ends with one area

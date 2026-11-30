@@ -10,7 +10,7 @@ Which branch is what (start from `origin/main`): [docs/BRANCHES.md](docs/BRANCHE
 <!-- status:start (kept current by the lead agent; see CLAUDE.md) -->
 ## Status
 
-_Last updated: 2026-11-30 14:31 CET. Numbers are synthetic unless marked "real"._
+_Last updated: 2026-11-30 16:05 CET. Numbers are synthetic unless marked "real"._
 
 **Done**
 - **`baseline-v2` on `main` (29 Nov):** loose wall ends are now closed when that closes a room.
@@ -25,6 +25,10 @@ _Last updated: 2026-11-30 14:31 CET. Numbers are synthetic unless marked "real".
 - `exp/learned-v2` (wider training styles): failed its locked run, not promoted.
 - Evaluation fixes: run-budget count; the absolute runtime limit applies only where the baseline
   meets it (please review).
+- Collaborator docs on branch `docs/collaborator-onboarding` (not merged; for Kevin to review):
+  `AGENTS.md` (contribution rules), `docs/PROGRESS.md` (what has been done, with real or synthetic
+  labels) and `docs/SETUP.md`. Every command in SETUP.md was run from a fresh clone; the
+  non-slow tests passed there (384 passed, 1 skipped).
 
 **Doing now**
 - `exp/historic-v3` (historic plans on top of baseline-v2) **failed** its valid locked run.
