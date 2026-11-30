@@ -41,6 +41,25 @@ Also update the README status block in the same commit (CLAUDE.md rule), then pu
 write Kevin a short report: branch name, the three files, what you ran to verify them, and anything
 you could not verify. Kevin will check it before anything goes to main.
 
+## Repo map and branches (Kevin, 2026-11-30 CET): a separate agent job, no deletions
+
+Slurm `kelpod-repomap` (job 131969, branch `docs/repo-map`) writes `docs/BRANCHES.md` and
+`docs/CLEANUP_PROPOSAL.md` for Arsha. It deletes nothing. Main agent: do not delete branches,
+files or tags, and do not start a cleanup yourself; Kevin decides from the proposal.
+
+Branch context for everyone (check each with git before you rely on it):
+- `main`: the baseline, now `baseline-v2` (tags `baseline-v1`, `baseline-v2`). Only promotions and
+  status commits land here.
+- `claude/kelpod-mvp-fa1abc`: the deploy branch for the Streamlit sandbox (it tracks main); also
+  the loop's working branch. Its `-autosave` twin is a snapshot backup, not work.
+- `exp/<name>`: an experiment in its own worktree. Merged into main only if promoted; the
+  unmerged ones with logged results (for example `exp/learned-v2`, `exp/historic-v3`,
+  `exp/vlm-reader`) stay as records.
+- `eval/<name>`: fixes to the evaluation itself, merged after an integrity gate.
+- `docs/<name>`: documents only (`docs/collaborator-onboarding` for Arsha, `docs/repo-map`).
+- Older experiment branches (for example `din-web`, `ocr-*`, `learned-*`, `historic-plans`) predate
+  the current baseline; treat them as history.
+
 ## Experiment D runs in its own agent job (Kevin, 2026-11-29 15:00 CET)
 
 Experiment D (VLM reader, section D below) did not start from the main loop, so it now runs as a
