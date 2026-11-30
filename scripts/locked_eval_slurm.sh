@@ -6,7 +6,7 @@
 #   scripts/locked_eval_slurm.sh [--shards N] [--cpus C] [--time HH:MM:SS] [--no-wait] \
 #       [--script PATH/locked_eval.py] [--run-dir D] -- <locked_eval.py plan arguments>
 #
-# Needs a shared file system (worktrees, run directory). pascal partition, no GPU, never on
+# Needs a shared file system (worktrees, run directory). partitions pascal,volta,ampere (CPU only, no GPU requested; Slurm picks one with room), never on
 # pascal-node02 (the agent job runs there). Blocks until the merge job ends and exits with its
 # status (0 = PASS or smoke, 1 = promotion rule not met, 2 = integrity failure) unless --no-wait.
 # The exit code is then confirmed from files (locked_eval.py check): no complete shard results,
@@ -33,7 +33,7 @@ for a in "$@"; do [ "$prev" = "--branch" ] && BRANCH=$a; prev=$a; done
 [ -n "$RUN_DIR" ] || RUN_DIR="$HOME/kelpod-runs/locked/$(date -u +%Y%m%d-%H%M%S)_${BRANCH//\//-}"
 mkdir -p "$RUN_DIR/logs"
 LE=$(realpath "$LE")
-COMMON=(--partition=pascal --exclude="${LEVAL_EXCLUDE:-pascal-node02.l3s.intra}" --nodes=1 --ntasks=1 --chdir="$REPO"
+COMMON=(--partition="${LEVAL_PARTITIONS:-pascal,volta,ampere}" --exclude="${LEVAL_EXCLUDE:-pascal-node02.l3s.intra}" --nodes=1 --ntasks=1 --chdir="$REPO"
         --kill-on-invalid-dep=yes --parsable)
 RUN="uv run --quiet python $LE"
 q() { printf '%q ' "$@"; }
