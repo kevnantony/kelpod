@@ -3,6 +3,56 @@
 Read `KELPOD_CONTEXT.md`, `CLAUDE.md` and `docs/ARCHITECTURE.md` first. Work on branch
 `claude/kelpod-mvp-fa1abc`; commit and push about once an hour; `main` only by promotion (`docs/EVAL_PROTOCOL.md`).
 
+## DECISIONS (Kevin, 2026-11-30 23:40 CET): answers to the README questions
+
+These answer the open founders' questions; update the README "Questions for you" block accordingly.
+1. **Retire the held-out synthetic test style** (solid / poché walls with cross-hatching), as
+   EVAL_PROTOCOL §7 allows. On an `eval/*` branch: define a new held-out style (e.g. other fonts,
+   damage profiles, paper ageing; NOT solid walls), freeze a new test-synth, record the old one as
+   retired, and from then on allow solid walls and hatching in training. Gate it like the other
+   eval changes (integrity gate, `--no-eval` where it applies), merge, then re-baseline main
+   on the new test-synth (one locked main-vs-main run) so later comparisons are fair.
+2. **Real-plan gains: both routes.**
+   - (b) now: a candidate may be promoted when the locked run shows **no regression** on the
+     synthetic and dataset test splits (the existing no-regression rules, not the gain rules) AND
+     it improves the real dev plans (room IoU and closure on the 5 real plans, agent labels),
+     with no real dev plan getting worse. Implement as an explicit, logged rule in
+     EVAL_PROTOCOL.md on an `eval/*` branch; promotions under it are tagged and say so in
+     TEST_LOG. Then `exp/historic-v3` may use its one remaining locked run under that rule.
+   - (a) in parallel: build test-real (experiment E step 3 below): tools pre-annotate real pages,
+     a person corrects them. When test-real has >= 40 human-corrected pages, it replaces rule (b).
+3. **Kevin's historic plans may go to the KISSKI API** (see section D privacy line). Pilot plans:
+   still no.
+
+These eval changes are the main agent's job (it owns the evaluation). Experiment E below runs in
+its own agent job.
+
+## Experiment E runs in its own agent job (Kevin, 2026-11-30): restore, read, verify
+
+Idea from Kevin, refined: get real, low-quality plans into the style our segmenter handles, without
+letting a generative model invent geometry. Unbuilt; every step is measured before it is trusted.
+Separate Slurm agent job `kelpod-exp-e` (script `~/kelpod-jobs/exp-e-agent.sbatch`), worktree
+`~/kelpod-wt/exp-e`, branch `exp/restore-read-verify`. **Main agent: do not start it yourself.**
+- **Step 0 (cheap probe):** off-the-shelf super-resolution / restoration for line drawings (e.g.
+  Real-ESRGAN, anime/line-art variants) before segmentation on the 2 DIN web plans and the 3
+  historic plans; does 0 rooms become some rooms? Also on val-synth (no regression).
+- **Step 1 (dimensions-first geometry):** wall positions come from the dimension chains (OCR +
+  VLM via KISSKI, experiment D reader), the image decides only which segments exist and where the
+  openings are; every room's area is checked against its stamp. Several candidates per plan (raw,
+  restored, thresholds); keep the one that agrees best with the original pixels, the chains and
+  the stamp areas; output that agreement as a per-plan confidence and list the mismatches.
+- **Step 2 (diffusion for training data, not for inference):** turn clean synthetic plans with
+  exact labels into realistic scans (low resolution, double-line walls, aged paper, stamps,
+  handwriting) with an open image-to-image / diffusion model; retrain the segmenter on them.
+  Never use a generated image at inference. Solid walls are allowed only once decision 1 has
+  merged; never imitate the new held-out style. GPU via Slurm, sized and logged.
+- **Step 3 (test-real tooling):** pre-annotate real pages with the pipeline + VLM, export them in
+  a form a person can correct quickly, document how. Collecting >= 40 pages needs Kevin or the
+  pilot; do not invent labels and call them human.
+- Rules: no generated pixels in a model that goes to a user; a restored image may only be used if
+  every wall in it has ink support in the original (pixel check); dimensions and room labels are
+  always read from the original. Report honestly; 5 real plans are not a benchmark.
+
 ## NOW (Kevin, 2026-11-30 CET): collaborator docs for Arsha (do this next, docs only)
 
 **Covered by a separate docs agent job (Slurm `kelpod-docs`, job 131967, 2 CPUs, no GPU, started
@@ -206,10 +256,10 @@ LLMHub answered 503 / timed out that day. One probe on two plans is a smoke test
   (model, prompt hash, image hash) so reruns cost nothing; respect `retry-after` on 429.
 - Use `temperature` 0, send the plan at its native resolution (also try a 2x upscale and tiles for
   low-res scans), keep the raw answers in the experiment folder.
-- Privacy: public plans (DIN web plans, synthetic plans) may go to the API. Do not send the user's
-  uploaded historic plans or anything from the pilot to an external API without the user's consent;
-  for those run Gemma 4 locally on the cluster (open weights; check size and licence first, log
-  GPU hours in docs/EXPERIMENTS.md) or skip them.
+- Privacy: public plans (DIN web plans, synthetic plans) and, since 2026-11-30, Kevin's uploaded
+  historic plans (`~/kelpod-data/real/user-feedback-2026-11-24/`: Tafel 71, Gundel, villa) may go
+  to the KISSKI API (Kevin's decision). Anything from the pilot customer still may not go to an
+  external API without explicit consent.
 - Still check first what exists (VLM floor-plan parsing papers/repos). Branch `exp/vlm-reader`.
 Data: the 5 real plans (`~/kelpod-data/real/user-feedback-2026-11-24/` 3 historic,
 `~/kelpod-data/real/din-web-2026-11-24/` 2 DIN web plans) plus val-synth for a regression check.
