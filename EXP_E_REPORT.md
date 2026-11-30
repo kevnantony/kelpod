@@ -17,7 +17,8 @@ room labels are always read from the original.
   original ink (flag a wall < 0.5, a plan < 0.8). Flag `restore=` / `KELPOD_RESTORE*`, default off.
 - **Real (5 plans, 2 seeds, agent labels on 3): no "0 rooms -> some rooms".**
   - Tafel 71: 0 rooms with every method. Gundel: 1 / 0 rooms with every method. Positionsplan:
-    0 rooms, except `nlm_unsharp` seed 1 with 1 room (seed 2: 0). efh: no change worth reporting.
+    0 rooms, except `nlm_unsharp` seed 1 with 1 room (seed 2: 0). efh (11 stamped rooms): raw 1 / 1 room;
+    `adaptive_close` 3 / 4, the others 1-2 (no labels, so unknown whether these are real rooms).
   - villa-garten-vorhof (the only plan where rooms are found at all): raw 11 / 9 rooms of 19;
     Real-ESRGAN x4plus 13 / 13, room IoU at oracle scale 0.41 / 0.29 -> 0.51 / 0.42. One plan,
     within seed noise: a lead, not a result. `adaptive_close` makes it worse (6 / 1 rooms) and has
