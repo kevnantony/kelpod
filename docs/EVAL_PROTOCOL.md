@@ -1,4 +1,4 @@
-# Evaluation protocol (v1, 2026-11-23)
+# Evaluation protocol (v1, 2026-11-23; held-out style v2 and test-synth-v2 from 2026-11-30)
 
 This is how Kelpod decides that a change is better. `main` is always the current **baseline**.
 A change is merged into `main` (**promoted**) only if it passes this protocol. Everything here is
@@ -34,10 +34,11 @@ frozen split.
 |---|---|---|
 | **dev** | Anything: synthetic plans from any seed, training-set samples | Freely, per item |
 | **val** | Frozen: 200 synthetic plans (degrade 0 to 1.2, mixed layouts), 100 rendered Swiss Dwellings, 100 ResPlan-FP, 100 CubiCasa5k val. Once real plans exist: about 20 real dev pages. | Per item, for model selection and debugging |
-| **test-synth** | Frozen: 300 synthetic plans in a **held-out style**. Fonts, hatching patterns, line weights and scan-damage profiles in this style are flagged test-only in the generator and must never be sampled for training. | Aggregates only, through `promotion_check.sh` |
+| **test-synth-v2** | Frozen (2026-12-01): 300 synthetic plans in the **held-out style v2**. Its fonts, hatch spacings, line weights and scan-damage profiles are flagged test-only in the generator and must never be sampled for training (§7 lists them). Replaces test-synth. | Aggregates only, through `promotion_check.sh` |
+| ~~test-synth~~ (v1) | **Retired 2026-11-30** (manifest status `retired`, §7). 300 plans in held-out style v1. Not run by default; still hash-verified, still a locked split for the leak check, and runnable by name for audits | Aggregates only |
 | **test-ood** | Frozen: CubiCasa5k test split; Swiss Dwellings held out **by building ID**, so no apartment from a test building is in training; the frozen ResPlan-FP test split | Aggregates only |
 | **test-real** | RealBench-DE: real German Bestandspläne, annotated by people, at least 40 pages. Stored outside the repo in `~/kelpod-data/sealed/` | Aggregates only. Never trained on, never inspected per item by an agent |
-| **fresh** | 200 synthetic plans generated **at promotion time**, from seed `sha256(candidate commit + main commit)`, in the held-out style | Aggregates only. Nobody could have tuned on them in advance |
+| **fresh** | 200 synthetic plans generated **at promotion time**, from seed `sha256(candidate commit + main commit)`, in the held-out style v2 | Aggregates only. Nobody could have tuned on them in advance |
 
 The "aggregates only" rule is a working rule, not a technical lock. The agent can technically read
 these files. Every locked-split run is appended to `eval/TEST_LOG.md` (§5), so peeking shows up when
@@ -102,8 +103,9 @@ A candidate is promoted only if **all** of the following hold:
    - +25% for runtime, with p95 under 180 s. The absolute 180 s limit applies on every split where the
     baseline meets it; on a split where the baseline's own p95 is already over 180 s (e.g. whole
     storeys of 20-30 rooms in test-ood-swiss), only the relative runtime tolerance applies there.
-4. **It generalises.** The gain is present (Δ > 0) on at least two of test-synth, test-ood and
-   fresh, not only on one. A gain that appears only on synthetic splits is reported, but it is not
+4. **It generalises.** The gain is present (Δ > 0) on at least two of test-synth-v2, test-ood and
+   fresh, not only on one (the synthetic family is test-synth-v2; the retired test-synth does not
+   count unless it is run by name for an audit). A gain that appears only on synthetic splits is reported, but it is not
    enough for promotion once test-real exists.
 5. **Seed stability.** Trained models are evaluated from at least 2 training seeds, and the rule
    must hold for the **worse** seed. The seeds are the checkpoints declared in the candidate's
@@ -177,6 +179,23 @@ It never exploits it.
 
 - After every 4 promotions, or once a month, add a new fresh OOD set, for example a new held-out
   rendering style or new real pages. Retire any split that has been looked at per item.
+- **Held-out style v2 and the retirement of test-synth v1 (2026-11-30, decision by Kevin).** The
+  v1 held-out style (solid / poché walls, cross-hatching, dense 135° hatching, URW Gothic and
+  other fonts, diazo / photocopy / faded damage, line scales 0.7 and 1.6) forbade the very wall
+  drawing that real historic plans use, so training could not learn it. §7 allows retiring a
+  split; test-synth (v1) is retired: manifest status `retired` (hashes still verified, still in
+  the leak check, runnable by name with `--splits test-synth` for audits, not run by default,
+  not counted in rule 4). Training may now use solid walls, cross-hatching and the other v1
+  options. The new held-out style v2 (generator style `"heldout"`; the old one stays reproducible
+  as `"heldout_v1"`) is built from options that no training pool or dev proxy contains:
+  fonts Hershey triplex, Hershey complex-small and the Droid fallback face; line hatching at
+  3.8 mm spacing (45° and 135°; training stays within 1.3 to 3.0 mm); line weights 0.5 and 2.0
+  (training 0.85 to 1.35); scan damage `aged` (yellowed paper, foxing, browned edges) and
+  `waterdamage` (tide-line rings, ink run, cockled paper). The split is test-synth-v2 (seeds
+  400000-400299) and `fresh` uses the same style. The default (train) generator output is
+  byte-identical to before. The training-side guard forbids these v2 options and exact test
+  files; no other rule changed. `main` is re-baselined on test-synth-v2 by one locked main-vs-main
+  run so that later comparisons are fair.
 - When test-real grows, the newest pages are kept back as a "never seen" check for the next
   promotion.
 - A person (the founders) reviews `eval/TEST_LOG.md`, the promotion commits and a few random outputs

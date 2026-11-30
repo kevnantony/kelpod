@@ -19,7 +19,7 @@ P95_LIMIT_S = 180.0
 GAIN_CC_PP = 0.03  # +3 pp correct-closed
 GAIN_EDIT_REL = -0.10  # -10 % edit cost
 GAIN_IOU = 0.02  # +0.02 room IoU
-GENERALISATION_SPLITS = ("test-synth", "test-ood", "fresh")
+GENERALISATION_SPLITS = ("test-synth", "test-synth-v2", "test-ood", "fresh")
 
 
 @dataclass
