@@ -59,12 +59,22 @@ if [ $fail -eq 0 ] && [ "$MODE" != "--no-eval" ]; then
   if [ -f "$WT/scripts/locked_eval.py" ]; then
     n=$(grep -c "| $CAND |" eval/TEST_LOG.md 2>/dev/null); n=${n:-0}  # grep -c prints 0 itself when nothing matches
     [ "$n" -ge 2 ] && bad "locked-run budget used up for $CAND (2 per branch)"
+    RUND="$HOME/kelpod-runs/locked/$(date -u +%Y%m%d-%H%M%S)_${CAND//\//-}"; mkdir -p "$(dirname "$RUND")"
     if [ $fail -eq 0 ] && [ $SLURM -eq 1 ]; then
-      (cd "$REPO" && "$REPO/scripts/locked_eval_slurm.sh" --script "$WT/scripts/locked_eval.py" -- \
+      (cd "$REPO" && "$REPO/scripts/locked_eval_slurm.sh" --script "$WT/scripts/locked_eval.py" --run-dir "$RUND" -- \
         --candidate "$WT" --baseline "$WB" --branch "$CAND" --log "$REPO/eval/TEST_LOG.md") || bad "promotion rule not met"
     elif [ $fail -eq 0 ]; then
-      (cd "$REPO" && uv run --quiet python "$WT/scripts/locked_eval.py" \
+      (cd "$REPO" && uv run --quiet python "$WT/scripts/locked_eval.py" --run-dir "$RUND" \
         --candidate "$WT" --baseline "$WB" --branch "$CAND" --log eval/TEST_LOG.md) || bad "promotion rule not met"
+    fi
+    # A PASS needs evidence independent of the exit codes above: a decision file written by the
+    # merge for this run AND exactly one new TEST_LOG line for this candidate saying PASS.
+    if [ $fail -eq 0 ]; then
+      n2=$(grep -c "| $CAND |" eval/TEST_LOG.md 2>/dev/null); n2=${n2:-0}
+      (cd "$REPO" && uv run --quiet python scripts/locked_eval.py check --run-dir "$RUND" --require-pass) \
+        || bad "no completed merge decision (decision.json) with PASS for this run"
+      [ "$n2" -eq $((n + 1)) ] || bad "TEST_LOG has $n2 lines for $CAND, expected $((n + 1))"
+      grep "| $CAND |" eval/TEST_LOG.md | tail -1 | grep -q "| PASS |" || bad "last TEST_LOG line for $CAND is not a PASS"
     fi
   else
     bad "scripts/locked_eval.py does not exist yet: build it on an eval/* branch first"
