@@ -6,7 +6,7 @@ plan, the panel, the scale source and the scale error against the generator's tr
 from __future__ import annotations
 
 import argparse, json, os, shutil, tempfile
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 
@@ -51,13 +51,42 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("dirs", nargs="+")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--workers", type=int, default=6)
     a = ap.parse_args()
     items = []
     for d in a.dirs:
         items += sorted(p for p in Path(d).expanduser().iterdir() if (p / "ground_truth.json").exists())
-    with ProcessPoolExecutor(a.workers, initializer=_init) as ex:
-        rows = list(ex.map(_one, items))
+    out = Path(a.out)
+    jl = out.with_suffix(".jsonl")
+    done = {}
+    if jl.exists():
+        for ln in jl.read_text().splitlines():
+            r = json.loads(ln)
+            done[(r["set"], r["id"])] = r
+    todo = [d for d in items if (d.parent.name, d.name) not in done]
+    from concurrent.futures.process import BrokenProcessPool
+    while todo:  # a worker that dies (memory) must not lose the run: rebuild the pool, retry once
+        with ProcessPoolExecutor(a.workers, initializer=_init) as ex:
+            futs = {ex.submit(_one, d): d for d in todo}
+            try:
+                for f in as_completed(futs):
+                    r = f.result()
+                    done[(r["set"], r["id"])] = r
+                    with jl.open("a") as fh:
+                        fh.write(json.dumps(r, default=float) + "\n")
+            except BrokenProcessPool:
+                pass
+        left = [d for d in todo if (d.parent.name, d.name) not in done]
+        if len(left) == len(todo):  # no progress: record the first as a crash and go on
+            d = left[0]
+            r = {"id": d.name, "set": d.parent.name, "error": "worker died", "panel": None}
+            done[(d.parent.name, d.name)] = r
+            with jl.open("a") as fh:
+                fh.write(json.dumps(r) + "\n")
+            left = left[1:]
+        todo = left
+    rows = [done[(d.parent.name, d.name)] for d in items]
+    rows = [r for r in rows if r.get("panel")]
     Path(a.out).write_text(json.dumps(rows, default=float))
     for s in sorted({r["set"] for r in rows}):
         rs = [r for r in rows if r["set"] == s]

@@ -75,6 +75,12 @@ class GeometryParams:
     helps most is dropped (greedy leave-one-out)."""
     dim_max_reject_share: float = 0.34
     scale_inlier_rel: float = 0.03
+    scale_alt_rel: float = 0.05
+    """The room-stamp arbitration looks at the other candidate scale if it differs by more."""
+    scale_stamp_bad: float = 0.08
+    """Stamped areas (median) off by more than this at the chosen scale ..."""
+    scale_stamp_good: float = 0.05
+    """... and within this at the other candidate (and at most half the error): switch."""
     prior_weight: float = 0.02
 
     # rooms and openings

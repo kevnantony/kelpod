@@ -43,7 +43,9 @@ from .scale import (
     Frame,
     _apply,
     default_m_per_px,
+    alternative_scale,
     estimate_scale,
+    prefer_alternative,
     estimate_skew_deg,
     make_correction,
 )
@@ -86,12 +88,41 @@ def _finite(*vals: float) -> bool:
 
 
 def _run(
-    page: RasterPage, seg: Segmentation, ocr: OcrAnnotations, prm: GeometryParams
+    page: RasterPage,
+    seg: Segmentation,
+    ocr: OcrAnnotations,
+    prm: GeometryParams,
+    forced: tuple[float, str] | None = None,
+) -> PlanGraph:
+    graph = _build(page, seg, ocr, prm, forced)
+    if forced is not None or not graph.rooms:
+        return graph
+    # Arbitration: dimension scale against plan scale, decided by the written room areas.
+    alt = alternative_scale(page, ocr.dimensions, prm, graph.m_per_px)
+    if alt is not None and prefer_alternative(graph.rooms, alt[0] / graph.m_per_px, prm):
+        log.info("room stamps overrule the scale: %.5f -> %.5f (%s)", graph.m_per_px, *alt)
+        return _build(page, seg, ocr, prm, alt)
+    return graph
+
+
+def _build(
+    page: RasterPage,
+    seg: Segmentation,
+    ocr: OcrAnnotations,
+    prm: GeometryParams,
+    forced: tuple[float, str] | None,
 ) -> PlanGraph:
     issues: list[str] = []
 
     # 1. scale and residual skew ---------------------------------------------------------------
-    m_per_px, scale_source, scale_issues = estimate_scale(page, ocr.dimensions, prm)
+    if forced is None:
+        m_per_px, scale_source, scale_issues = estimate_scale(page, ocr.dimensions, prm)
+    else:
+        m_per_px, scale_source = forced
+        scale_issues = [
+            f"The written room areas contradict the first scale; {scale_source} "
+            f"({m_per_px * 1000:.2f} mm/px) agrees with them and was used."
+        ]
     issues += scale_issues
     raw = [
         w
