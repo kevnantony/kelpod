@@ -20,8 +20,35 @@ This directory is **protected** (`docs/EVAL_PROTOCOL.md` §6). It is changed onl
 | `test-ood-resplan` | test-ood | frozen | 150 plans | `~/kelpod-data/eval/test-ood-resplan/` | ResPlan `split.json` `test`, re-rendered |
 | `test-ood-cubicasa` | test-ood | frozen | 200 plans | `~/kelpod-data/eval/test-ood-cubicasa/` | official CubiCasa5k `test.txt`; real raster pages, **scale-free scoring** (below) |
 | `val-swiss`, `val-resplan`, `val-cubicasa` | val | frozen | 100 each | `~/kelpod-data/eval/val-*/` | val sites / `split.json` `val` / `val.txt`; same renderers |
-| `real-dev` | val (proxy) | **pending** | | `~/kelpod-data/real/dev/` | no data on disk yet; when there is, `pending` writes a hash manifest and runs use the proxy panel |
+| `real-dev` | real-dev | **frozen** (2026-12-01) | 5 images = 6 items | `~/kelpod-data/real/{user-feedback,din-web}-2026-11-24/` | agent-labelled real plans (below); rule b only; images not in git (licence unchecked) |
 | `test-real` | test-real | **pending** | | `~/kelpod-data/sealed/real-test/` | no data on disk yet; hashes only, items are never opened one by one |
+
+### real-dev (agent labels) and rule b
+
+Manifest `manifests/real-dev.json` (kind `real-labelled`, family `real-dev`): for each of the 5
+images its sha256, the label file and the label's sha256 (`--verify-manifests` checks both). Items:
+`villa-garten-vorhof`, `villa-gundel-drempelgeschoss`, the Tafel 71 sheet (plans 2 and 3 are
+labelled: 2 items `...#plan2`, `...#plan3`), `efh-erdgeschoss-550`, `positionsplan-fig134`.
+**All labels are agent-made** (rooms, walls, scale; by an agent from the images, 2026-11-24 for the
+3 historic plans, 2026-12-01 for the 2 DIN plans) and **not human-corrected**. The DIN labels:
+`efh` has 8 hand-traced room polygons whose scale comes from the printed room-area stamps (per-room
+scale factors 0.88-1.11 around the mean; Diele, Dusche and terraces are not labelled), its walls
+are the room-polygon edges, not independent centrelines; `positionsplan` has 5 clearly enclosed
+rooms and the wall centrelines of a structural drawing, scale from the printed 10.50 m / 14.70 m
+chains (0.029 m/px). Wall labels are only used to align the prediction (translation); wall F1 is not
+scored. Re-annotation by a person is the planned correction (step (a) of the handoff).
+
+`src/kelpod/evaluation/realdev.py` scores one item: the pipeline runs on the input file only (as
+for every split; sheets via `pipeline.convert_all` if the pipeline has it, else `convert`), the
+prediction is aligned by translation (wall cross-correlation) and scored: `room_iou` (pipeline scale),
+`room_iou_free` (label scale), `closure`, `room_count_error`, `scale_error`, `crash`, `ifc_fail`,
+`runtime_s`, plus `pred_rooms` / `gt_rooms` (info). For a sheet the plan the pipeline found that
+fits the labelled plan best (scale-free IoU) is scored. Crash = 0 / 1 as in the main panel.
+
+`locked_eval.py --rule b` adds real-dev to the default splits, evaluates the rule of
+`docs/EVAL_PROTOCOL.md` §4 (rule b, ε = 0.005) per seed, tags the TEST_LOG headline `[rule b]` and
+prints a per-item real-dev table (baseline -> candidate). `--splits real-dev` alone is a val run
+(no budget, no promotion). `promotion_check.sh --rule-b` passes the flag through.
 
 ### Dataset splits (renderer and ground truth)
 

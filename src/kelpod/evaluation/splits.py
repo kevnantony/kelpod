@@ -33,7 +33,7 @@ SYNTH_SPLITS: dict[str, dict] = {
 FRESH = {"n": 200, "style": "heldout", "family": "fresh"}
 # Splits that need data or renderers that are not frozen yet (see eval/README.md).
 PENDING_SPLITS: dict[str, dict] = {
-    "real-dev": {"family": "val", "kind": "proxy"},
+    "real-dev": {"family": "real-dev", "kind": "real-labelled"},
     "test-real": {"family": "test-real", "kind": "sealed"},
 }
 # Dataset splits (frozen by ``build_dataset_split``): sizes follow from the runtime budget

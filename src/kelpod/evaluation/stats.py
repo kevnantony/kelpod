@@ -1,4 +1,5 @@
-"""Paired bootstrap and the promotion rule of ``docs/EVAL_PROTOCOL.md`` §4 (rules 2-5).
+"""Paired bootstrap and the promotion rules of ``docs/EVAL_PROTOCOL.md`` §4 (rules 2-5, and the
+temporary real-plan rule b).
 
 Rule 1 (integrity) lives in ``scripts/promotion_check.sh``; rule 6 (budget) in
 ``scripts/locked_eval.py`` because it needs the test log.
@@ -20,6 +21,13 @@ GAIN_CC_PP = 0.03  # +3 pp correct-closed
 GAIN_EDIT_REL = -0.10  # -10 % edit cost
 GAIN_IOU = 0.02  # +0.02 room IoU
 GENERALISATION_SPLITS = ("test-synth", "test-ood", "fresh")
+REALDEV_FAMILY = "real-dev"
+REALDEV_EPS = 0.005
+"""Rule b: the largest per-item drop in room IoU or closure that still counts as "not worse", and
+the smallest mean gain that counts as "improves". 0.005 is half the IoU regression tolerance of
+rule 3 (0.01): far above float noise (1e-12; the pipeline is deterministic on one machine) and
+below any change a person would see on a plan, so noise can neither fail nor pass the rule."""
+REALDEV_GATE = ("room_iou", "closure")
 
 
 @dataclass
@@ -140,15 +148,19 @@ class RuleResult:
 @dataclass
 class Decision:
     rules: list[RuleResult] = field(default_factory=list)
+    promotion_rule: str = "default"
+    """``"default"``: rule 2 must pass. ``"b"``: rule b (real-dev improves) must pass instead."""
 
     @property
     def passed(self) -> bool:
+        needed = "b" if self.promotion_rule == "b" else "2"
         return all(r.passed is not False for r in self.rules) and any(
-            r.rule.startswith("2") and r.passed for r in self.rules
+            r.rule.startswith(needed) and r.passed for r in self.rules
         )
 
     def to_dict(self) -> dict:
-        return {"passed": self.passed, "rules": [r.to_dict() for r in self.rules]}
+        return {"passed": self.passed, "promotion_rule": self.promotion_rule,
+                "rules": [r.to_dict() for r in self.rules]}  # fmt: skip
 
 
 def _fmt_ci(d: Delta, pct: bool = False) -> str:
@@ -191,21 +203,23 @@ def decide(
     p95_base: dict[str, float | None] | None = None,
     test_real_pages: int = 0,
     family_deltas: dict[str, dict[str, Delta]] | None = None,
+    rule_b: dict[str, dict[str, float | None]] | None = None,
 ) -> Decision:
-    """Rules 2-4 over the per-split deltas.
+    """Rules 2-4 over the per-split deltas; with ``rule_b`` (see :func:`real_dev_gain`) rule b
+    replaces the gain rules 2 and 4, which are then reported only.
 
     ``deltas[split][metric]``; ``kinds[split][metric] = (direction, kind)``; ``primary`` is the
     key of the pooled primary split in ``deltas``; ``families[split]`` maps each split to
     ``test-synth``, ``test-ood``, ``fresh``, ``test-real`` or ``val`` (rule 4).
     """
-    dec = Decision()
+    dec = Decision(promotion_rule="b" if rule_b is not None else "default")
     ok, detail, criterion = gain_on_primary(deltas.get(primary, {}))
     dec.rules.append(RuleResult("2 real gain on primary", ok, f"{primary}: {detail}"))
 
     regs = []
     for split, ds in deltas.items():
-        if split == primary:
-            continue
+        if split == primary or families.get(split) == REALDEV_FAMILY:
+            continue  # real-dev has its own gate (rule b); reported only under the default rule
         for m, d in ds.items():
             direction, kind = kinds[split][m]
             msg = regression(d, direction, kind)
@@ -251,4 +265,51 @@ def decide(
             f"({detail or 'none'}); need 2",
         )
     )
+    if rule_b is not None:
+        for r in dec.rules:  # gain rules: reported, not required under rule b
+            if r.rule.startswith(("2", "4")):
+                r.detail = (
+                    f"(report only under rule b, was {'met' if r.passed else 'not met'}) "
+                    + r.detail
+                )
+                r.passed = None
+        ok_b, detail_b = real_dev_gain(rule_b["cand"], rule_b["base"])
+        dec.rules.append(RuleResult("b real-dev improves", ok_b, detail_b))
     return dec
+
+
+def real_dev_gain(
+    cand: dict[str, dict[str, float | None]], base: dict[str, dict[str, float | None]]
+) -> tuple[bool, str]:
+    """Rule b on the real-dev split. ``cand`` / ``base``: item id -> panel (``room_iou``,
+    ``closure``). Passes iff mean room IoU and mean closure each rise by more than
+    ``REALDEV_EPS`` AND no item's room IoU or closure falls by more than ``REALDEV_EPS``.
+    Items of the two sides must be the same set; a missing item or value fails the rule."""
+    ids = sorted(set(cand) | set(base))
+    if not ids:
+        return False, "no real-dev items in this run"
+    if set(cand) != set(base):
+        return (
+            False,
+            f"real-dev items differ between candidate and baseline: {sorted(set(cand) ^ set(base))}",
+        )
+    parts, ok = [], True
+    for m in REALDEV_GATE:
+        if any(cand[i].get(m) is None or base[i].get(m) is None for i in ids):
+            return False, f"{m} undefined on some real-dev item"
+        c = [cand[i][m] for i in ids]
+        b = [base[i][m] for i in ids]
+        d = sum(c) / len(c) - sum(b) / len(b)
+        worse = [
+            f"{i} ({base[i][m]:.3f} -> {cand[i][m]:.3f})"
+            for i in ids
+            if cand[i][m] < base[i][m] - REALDEV_EPS
+        ]
+        gain = d > REALDEV_EPS
+        ok = ok and gain and not worse
+        parts.append(
+            f"mean {m} {sum(b) / len(b):.3f} -> {sum(c) / len(c):.3f} "
+            f"(Δ {d:+.3f}, need > +{REALDEV_EPS}: {'ok' if gain else 'NOT met'}); "
+            f"items worse by > {REALDEV_EPS}: {', '.join(worse) or 'none'}"
+        )
+    return ok, f"n = {len(ids)} items; " + "; ".join(parts)

@@ -380,7 +380,24 @@ def run_task(task: dict) -> dict:
                 pred = None
         ifc_ok = _ifc_reopens(work / "model.ifc") if pred is not None else False
         runtime = result.get("runtime_s") if pred is not None else None
-        if task["gt"]:
+        if task.get("label"):  # real-dev: agent-labelled real plan (rule b)
+            from kelpod.evaluation.realdev import realdev_panel
+
+            lab = json.loads(Path(task["label"]).read_text())
+            graphs = []
+            for g in result.get("graphs") or ([result["graph"]] if result.get("ok") else []):
+                try:
+                    graphs.append(validate_tolerant(g)[0])
+                except Exception:  # an invalid graph is no graph
+                    pass
+            graphs = (
+                [g for g in graphs if g.scale_source != "ground_truth"] if pred is not None else []
+            )
+            ifc = ifc_ok if (work / "model.ifc").is_file() else None
+            row["panel"] = realdev_panel(
+                graphs, lab, task.get("plan"), runtime_s=runtime, ifc_ok=ifc
+            )
+        elif task["gt"]:
             gt = PlanGraph.model_validate(json.loads(Path(task["gt"]).read_text())["graph"])
             score = scalefree_panel if task.get("scoring") == "scale-free" else plan_panel
             diag: dict = {}
@@ -401,7 +418,9 @@ def run_task(task: dict) -> dict:
 # --------------------------------------------------------------------------------------------
 
 
-def available_splits(manifests: dict, wanted: list[str] | None) -> tuple[list[dict], list[str]]:
+def available_splits(
+    manifests: dict, wanted: list[str] | None, rule: str = "default"
+) -> tuple[list[dict], list[str]]:
     """Runnable splits (as descriptors) and notes about skipped ones."""
     from kelpod.evaluation.splits import LOCKED_FAMILIES, split_data_dir
 
@@ -409,6 +428,8 @@ def available_splits(manifests: dict, wanted: list[str] | None) -> tuple[list[di
     names = wanted or [n for n, m in manifests.items() if m.get("family") in LOCKED_FAMILIES]
     if wanted is None:
         names.append("fresh")
+        if rule == "b":
+            names.append("real-dev")  # rule b needs the real dev plans (docs/EVAL_PROTOCOL.md §4)
     for n in names:
         if n == "fresh":
             out.append({"split": "fresh", "family": "fresh", "kind": "synth"})
@@ -439,7 +460,11 @@ def split_items(desc: dict, fresh_dir: Path | None, limit: int | None) -> list[d
     else:
         m = desc["manifest"]
         d = split_data_dir(m)
-        if m["kind"] in ("synth", "dataset"):
+        if m["kind"] == "real-labelled":
+            from kelpod.evaluation.realdev import expand_items
+
+            rows = expand_items(m)
+        elif m["kind"] in ("synth", "dataset"):
             rows = [
                 {"id": i["id"], "input": d / i["id"] / m["input_file"],
                  "gt": d / i["id"] / m["gt_file"], "scoring": m.get("scoring", "metric")}
@@ -502,6 +527,7 @@ def compare(rows: list[dict], splits: list[dict], pairs: list, commits: dict) ->
     Paired bootstrap over the plans the two sides share. ``commits[key]`` seeds the bootstrap."""
     from kelpod.evaluation.diagnostics import diagnostic_aggregates
     from kelpod.evaluation.panel import METRICS, PROXY_METRICS
+    from kelpod.evaluation.realdev import REALDEV_METRICS
     from kelpod.evaluation.stats import compare_metric
 
     by, dby = {}, {}
@@ -513,7 +539,10 @@ def compare(rows: list[dict], splits: list[dict], pairs: list, commits: dict) ->
         res = {}
         for s in splits:
             name = s["split"]
-            metrics = PROXY_METRICS if s["kind"] in ("proxy", "sealed") else METRICS
+            metrics = (
+                REALDEV_METRICS if s["kind"] == "real-labelled"
+                else PROXY_METRICS if s["kind"] in ("proxy", "sealed") else METRICS
+            )  # fmt: skip
             b, c = by.get((name, bside), {}), by.get((name, cside), {})
             ids = sorted(set(b) & set(c))
             deltas, kinds = {}, {}
@@ -530,6 +559,7 @@ def compare(rows: list[dict], splits: list[dict], pairs: list, commits: dict) ->
                 "p95_cand": _p95([c[i]["runtime_s"] for i in ids]),
                 "p95_base": _p95([b[i]["runtime_s"] for i in ids]),
                 "family": s["family"],
+                "kind": s["kind"],
                 "ids": ids,
                 "c": c,
                 "b": b,
@@ -600,7 +630,7 @@ def primary_headline(res_side: dict, test_real_pages: int, side: str, commits: d
     names, _ = primary_of(res_side, test_real_pages)
     label = "+".join(names)
     if not names:
-        names = list(res_side)
+        names = [n for n, r in res_side.items() if r["family"] != "real-dev"]
         label = "all splits, no primary in this run: " + "+".join(names)
     if not names:
         return (0.0, 0.0), "n/a (no split)"
@@ -610,10 +640,40 @@ def primary_headline(res_side: dict, test_real_pages: int, side: str, commits: d
     return (d.delta, d.lo), f"{d.delta:+.3f} [{d.lo:+.3f}, {d.hi:+.3f}] ({label})"
 
 
+def realdev_headline(res_side: dict):
+    """(sort key, text) of rule b: mean Δ room IoU and Δ closure on the real-dev items."""
+    r = res_side.get("real-dev")
+    if r is None:
+        return (0.0, 0.0), "n/a (no real-dev)"
+    d = {m: r["deltas"][m] for m in ("room_iou", "closure")}
+    if any(x.delta is None for x in d.values()):
+        return (0.0, 0.0), "n/a (real-dev)"
+    return (d["room_iou"].delta, d["closure"].delta), (
+        f"real-dev Δ room IoU {d['room_iou'].delta:+.3f}, Δ closure {d['closure'].delta:+.3f} "
+        f"({r['n']} items)"
+    )
+
+
 def _fmt(v, rel=False):
     if v is None:
         return "–"
     return f"{v:+.1%}" if rel else f"{v:.4f}" if abs(v) < 10 else f"{v:.1f}"
+
+
+def realdev_items_markdown(r: dict) -> list[str]:
+    """Per item panel of real-dev (baseline -> candidate)."""
+    cols = ("room_iou", "room_iou_free", "closure", "pred_rooms", "gt_rooms", "scale_error")
+    out = ["Per item (baseline -> candidate):", "",
+           "| item | " + " | ".join(cols) + " |", "|---" * (len(cols) + 1) + "|"]  # fmt: skip
+
+    def v(x):
+        return "–" if x is None else f"{x:.3f}"
+
+    for i in r["ids"]:
+        cells = [v(r["b"][i].get(c)) if r["b"][i].get(c) == r["c"][i].get(c)
+                 else f"{v(r['b'][i].get(c))} -> {v(r['c'][i].get(c))}" for c in cols]  # fmt: skip
+        out.append(f"| {i} | " + " | ".join(cells) + " |")
+    return out + [""]
 
 
 def markdown(res: dict, decisions: dict, meta: dict) -> str:
@@ -623,6 +683,15 @@ def markdown(res: dict, decisions: dict, meta: dict) -> str:
     lines = [
         f"## Locked evaluation {meta['date']} ({meta['kind']})",
         "",
+        *(
+            [
+                "- **promotion rule b** (temporary real-plan rule, docs/EVAL_PROTOCOL.md §4): no "
+                "regression on the test splits AND real-dev improves with no item worse; real-dev "
+                "labels are agent-made, not human-corrected"
+            ]
+            if meta.get("rule") == "b"
+            else []
+        ),
         f"- branch `{meta['branch']}`; candidate `{meta['commits']['cand0'][:10]}`, baseline "
         f"`{meta['commits']['base'][:10]}`; {meta['machine']}; {meta['workers']} workers x "
         f"{meta['cores_per_plan']} dedicated physical core(s) per plan",
@@ -660,6 +729,8 @@ def markdown(res: dict, decisions: dict, meta: dict) -> str:
             )
             lines.append("")
             lines += diagnostics_markdown(r["diagnostics"])
+            if r["kind"] == "real-labelled":
+                lines += realdev_items_markdown(r)
     lines += ["### Promotion rule (§4)", ""]
     for side, dec in decisions.items():
         for rule in dec["rules"]:
@@ -766,7 +837,10 @@ def plan_phase(args, run_dir: Path) -> int:
 
     smoke = args.smoke or args.limit is not None
     manifests = load_manifests(HERE)
-    splits, notes = available_splits(manifests, args.splits)
+    splits, notes = available_splits(manifests, args.splits, args.rule)
+    if args.rule == "b" and not any(s["split"] == "real-dev" for s in splits):
+        print("FAIL: --rule b needs the real-dev split (frozen manifest and data present)")
+        return 2
     families = {s["family"] for s in splits}
     locked = bool(families & {"test-synth", "test-ood", "test-real", "fresh"})
     kind = "smoke" if smoke else "locked" if locked else "val"
@@ -832,13 +906,17 @@ def plan_phase(args, run_dir: Path) -> int:
                     "split": s["split"], "id": it["id"], "side": side, "python": pythons[side],
                     "input": str(it["input"]), "gt": str(it["gt"]) if it["gt"] else None,
                     "scoring": it.get("scoring", "metric"),
-                    "args": sides_info[side]["args"], "env": sides_info[side]["env"],
+                    "args": sides_info[side]["args"]
+                    + (["--all-plans", "1"] if it.get("all_plans") else []),
+                    "env": sides_info[side]["env"],
+                    **({"label": it["label"], "plan": it["plan"]} if it.get("label") else {}),
                 })  # fmt: skip
     assign_shards(tasks, args.shards)
     body = {
         "version": 1,
         "kind": kind,
         "smoke": smoke,
+        "rule": args.rule,
         "branch": args.branch,
         "log": str(args.log.resolve()),
         "limit": args.limit,
@@ -1023,6 +1101,7 @@ def merge_phase(run_dir: Path, job_id: str) -> int:
     if (run_dir / MERGED_MARK).exists():
         print(f"FAIL: {run_dir} was already merged (budget and log are counted once)")
         return 2
+    rule = plan.get("rule", "default")
     kind, smoke, branch, log = plan["kind"], plan["smoke"], plan["branch"], Path(plan["log"])
     if kind == "locked":
         used = locked_runs_of(log, branch)
@@ -1062,8 +1141,12 @@ def merge_phase(run_dir: Path, job_id: str) -> int:
             members = [n for n, f in fams.items() if f == fam]
             if fam in ("test-synth", "test-ood", "fresh") and members:
                 fam_deltas[fam] = pooled(res[side], members, side, seed_commits)
+        rule_b = None
+        if rule == "b":
+            rd = res[side]["real-dev"]
+            rule_b = {"cand": rd["c"], "base": rd["b"]}
         dec = decide(
-            deltas, kinds, primary=primary, family_deltas=fam_deltas,
+            deltas, kinds, primary=primary, family_deltas=fam_deltas, rule_b=rule_b,
             p95_cand={n: r["p95_cand"] for n, r in res[side].items()},
             p95_base={n: r["p95_base"] for n, r in res[side].items()},
             families=fams, test_real_pages=test_real_pages,
@@ -1071,7 +1154,7 @@ def merge_phase(run_dir: Path, job_id: str) -> int:
         dec.rules[0].detail = f"[{label}: {', '.join(names) or 'none available'}] " + (
             dec.rules[0].detail
         )
-        if not names:
+        if not names and rule != "b":
             dec.rules[0].passed = False
         if rejected:
             dec.rules.insert(
@@ -1079,6 +1162,14 @@ def merge_phase(run_dir: Path, job_id: str) -> int:
             )
         decisions[side] = dec
     heads_ = {s: primary_headline(res[s], test_real_pages, s, seed_commits) for s in keys}
+    if rule == "b":  # rank seeds by their real-dev gain; keep the primary headline in the text
+        heads_ = {
+            s: (
+                realdev_headline(res[s])[0],
+                f"[rule b] {realdev_headline(res[s])[1]}; {heads_[s][1]}",
+            )
+            for s in keys
+        }
     worse = min(keys, key=lambda s: heads_[s][0])
     pair_info = {k: sides_info[c] for k, c, _ in pairs}  # rule 5 counts the candidate's seeds
     rule5 = seed_rule(pair_info, {s: decisions[s].passed for s in keys}, heads_)
@@ -1113,6 +1204,7 @@ def merge_phase(run_dir: Path, job_id: str) -> int:
         },
         "run_configs": plan["run_configs"],
         "decision": decision,
+        "rule": rule,
         "limit": plan["limit"],
         "shards": [
             {k: h[k] for k in ("shard", "node", "job_id", "array_job_id", "workers", "seconds")}
@@ -1160,7 +1252,7 @@ def merge_phase(run_dir: Path, job_id: str) -> int:
     _write_json_atomic(run_dir / DECISION_FILE, {
         "plan_digest": plan["digest"], "kind": kind, "smoke": smoke, "branch": branch,
         "decision": short, "passed": bool(passed), "exit_code": rc, "log": str(log),
-        "log_line": log_line, "merge_job_id": job_id,
+        "log_line": log_line, "merge_job_id": job_id, "rule": rule,
     })  # fmt: skip
     (run_dir / MERGED_MARK).write_text(date + "\n")
     shutil.rmtree(run_dir / "fresh", ignore_errors=True)
@@ -1183,6 +1275,13 @@ def _plan_parser(prog_doc: str | None = None) -> argparse.ArgumentParser:
     ap.add_argument("--branch")
     ap.add_argument("--log", type=Path, default=HERE / "eval" / "TEST_LOG.md")
     ap.add_argument("--splits", nargs="+", help="default: every locked split + fresh")
+    ap.add_argument(
+        "--rule",
+        choices=("default", "b"),
+        default="default",
+        help="promotion rule: default = EVAL_PROTOCOL §4 rules 2-5; b = temporary real-plan rule "
+        "(no regression on the test splits AND real-dev improves; docs/EVAL_PROTOCOL.md §4 rule b)",
+    )
     ap.add_argument("--limit", type=int, help="first N plans per split (implies --smoke)")
     ap.add_argument("--smoke", action="store_true", help="log as smoke run; no promotion")
     ap.add_argument("--extra-candidate", type=Path, action="append", default=[],
