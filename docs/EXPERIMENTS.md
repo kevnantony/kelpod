@@ -15,7 +15,18 @@ Hypothesis, change, data, GPU hours (with justification), results, decision. App
   and summarised here when measured.
   - 132362 step 2 restyle probe: 20 synthetic train pages through SD 1.5 + ControlNet lineart, to
     measure s/page and the alignment filter's keep rate before sizing the real generation.
-    1 GPU (ampere/volta), 4 CPU, 40 min limit; expected < 0.2 GPU-h.
+    1 GPU (ampere/volta), 4 CPU, 40 min limit; expected < 0.2 GPU-h. Failed at import
+    (transformers too new for diffusers 0.31), ~1 min.
+  - 132364 the same probe after pinning transformers 4.46.3: measured 1.5 min wall on a V100
+    (~2.4 s/page, 20 pages) = 0.03 GPU-h. All 20 rejected by a buggy recall metric (fixed).
+  - 132366-132368 strength sweep 0.6 / 0.75 / 0.9 (12 pages each, ControlNet lineart only): output
+    stays a clean low-res re-render at every strength; ~3 min each, 0.15 GPU-h total.
+  - 132376-132378 IP-Adapter style references (59 public LABW scans, CC BY 4.0, reserved for this
+    and excluded from test-real) x strength/ControlNet scale: realistic pencil/aged look at
+    strength 0.75, ControlNet 0.6 (9/12 pass the global filter); 4.3 s/page; 0.15 GPU-h total.
+  - 132383 generation array 10 x 300 synth_v1 pages (strength 0.7-0.8, ControlNet 0.7,
+    IP-Adapter 0.5-0.8) into ~/kelpod-data/train/synth_diff; sized from 4.3 s/page:
+    expected 3.6 GPU-h (10 x ~22 min, 50 min limit each).
 
 ## baseline-v2-diag (2026-11-30, branch exp/baseline-v2-diag = main, diagnostic locked run)
 

@@ -8,7 +8,7 @@
 #SBATCH --gres=gpu:1
 #SBATCH -c 4
 #SBATCH --mem=24G
-#SBATCH --time=00:40:00
+#SBATCH --time=00:50:00
 #SBATCH -o runs/exp-e/step2/slurm-%x-%A_%a.out
 cd "${SLURM_SUBMIT_DIR}"
 export HF_HOME=~/kelpod-models/diffusion/hf HF_HUB_OFFLINE=1 OMP_NUM_THREADS=4
