@@ -2,6 +2,16 @@
 
 Hypothesis, change, data, GPU hours (with justification), results, decision. Append only.
 
+## baseline-v2-diag (2026-11-30, branch exp/baseline-v2-diag = main, diagnostic locked run)
+
+- **Purpose:** baseline-v2 is closed on ~89 % but correct-closed on only 68-70 % of held-out-style
+  plans, and dev data does not reproduce it (scale-robust). The new report-only diagnostic
+  aggregates (eval/diagnostic-aggregates) show which correct-closed condition fails, the
+  scale_source mix and the area/scale error distributions, as aggregates only.
+- **Run:** main vs main through promotion_check.sh --slurm (logged in TEST_LOG like every locked
+  run; it fails rule 2 by design). No per-item inspection. CPU only: ~4000 runs, shards on
+  pascal,volta,ampere (~60-70 CPU-h).
+
 ## scale-robust (2026-11-30, branch exp/scale-robust, hypothesis refuted, closed)
 
 - **Hypothesis:** baseline-v2 is closed on 89 % but correct-closed on only 68-70 % of held-out-style
