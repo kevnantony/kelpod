@@ -313,3 +313,36 @@ def number_tokens(text: str) -> list[tuple[int, int, str]]:
                 out.append((k, k + len(p), p))
                 k += len(p)
     return out
+
+
+_ROOM_HEIGHT_RE = re.compile(
+    r"(?i)\b(?:raumh(?:ö|oe|o)he|lichte\s*h(?:ö|oe|o)he|rh|lh)\.?\s*[:=]?\s*"
+    r"(?P<int>[0-9])\s?[,. ]?\s?(?P<frac>[0-9]{2})\s*m?\b"
+)
+_LEVEL_RE = re.compile(
+    r"(?i)(?P<sign>[+±\-–])?\s*(?P<int>[0-9]{1,2})\s?[,. ]?\s?(?P<frac>[0-9]{2})\s*"
+    r"(?:m\s*)?(?:ü\.?\s*)?(?:okff|ok\s*ff|okf)\b"
+)
+
+
+def parse_room_height(text: str) -> float | None:
+    """``Raumhöhe= 2,84m`` / ``Raumhohe=2 33m`` (OCR lost the point) / ``LH 2.50`` -> metres.
+
+    Plausible clear room heights only (1.8-6.0 m)."""
+    m = _ROOM_HEIGHT_RE.search(text)
+    if not m:
+        return None
+    v = int(m.group("int")) + int(m.group("frac")) / 100.0
+    return v if 1.8 <= v <= 6.0 else None
+
+
+def parse_floor_level(text: str) -> float | None:
+    """``+1,27 OKFF`` / ``±0.00 OKFF`` / ``±000OKFF`` / ``-0,15 OKFF`` -> finished floor level in m
+    relative to the storey's zero (OKFF = Oberkante Fertigfußboden)."""
+    m = _LEVEL_RE.search(text)
+    if not m:
+        return None
+    v = int(m.group("int")) + int(m.group("frac")) / 100.0
+    if m.group("sign") in ("-", "–"):
+        v = -v
+    return v if -5.0 <= v <= 5.0 else None

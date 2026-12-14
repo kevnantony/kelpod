@@ -99,6 +99,14 @@ class GeometryParams:
 
     # rooms and openings
     min_room_area_m2: float = 0.5
+    exterior_min_t_m: float = 0.30
+    """Walls at least this thick count as outer walls when finding the building shell."""
+    reveal_max_t_m: float = 0.12
+    reveal_gap_m: float = 0.25
+    """Thin lines up to reveal_max_t_m in front of (at most reveal_gap_m from) a thick wall's
+    face, with a door there, are a door frame or reveal (see lines.drop_reveal_lines)."""
+    appendage_max_m2: float = 4.0
+    """Unnamed areas up to this size outside the shell (landings, porches) are not rooms."""
     min_opening_width_m: float = 0.15
     brh_radius_m: float = 2.0
     stamp_mismatch_rel: float = 0.10

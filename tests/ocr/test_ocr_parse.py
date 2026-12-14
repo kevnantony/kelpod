@@ -176,3 +176,28 @@ def test_lost_comma_and_letter_fixes(text, metres):
 )
 def test_number_tokens(text, tokens):
     assert [t for _, _, t in number_tokens(text)] == tokens
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        ("Raumhöhe= 2,84m", 2.84),
+        ("Raumhohe=2 33m", 2.33),
+        ("LH 2.50", 2.5),
+        ("Kochen 13 39 m²", None),
+    ],
+)
+def test_parse_room_height(text, value):
+    from kelpod.ocr.parse import parse_room_height
+
+    assert parse_room_height(text) == value
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [("+1 27 OKFF", 1.27), ("±000OKFF", 0.0), ("-0,15 OKFF", -0.15), ("10.63", None)],
+)
+def test_parse_floor_level(text, value):
+    from kelpod.ocr.parse import parse_floor_level
+
+    assert parse_floor_level(text) == value

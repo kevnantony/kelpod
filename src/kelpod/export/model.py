@@ -3,7 +3,10 @@
 Conventions (kept deliberately simple for the MVP):
 
 * One storey ``EG`` at elevation 0. Every wall is extruded from the storey floor (z = 0) to the
-  storey height, which is the *clear* room height (default 2.60 m). There is no ceiling slab yet,
+  storey height, which is the *clear* room height (default 2.60 m). Where the plan states a
+  room's floor level (``+1,27 OKFF``) or clear height (``Raumhöhe= 2,33m``), that room's space
+  uses them, and each wall runs from the lowest floor to the highest ceiling of the rooms beside
+  it; openings sit on that wall's bottom. There is no ceiling slab yet,
   so wall height = clear height = space height.
 * Openings without a sill or height get German defaults: doors sill 0.00 m, height 2.01 m
   (Rohbau-Richtmaß); windows sill 0.90 m, height 1.385 m. The head (sill + height) is clamped to
@@ -15,7 +18,7 @@ from __future__ import annotations
 
 import math
 
-from shapely.geometry import Polygon
+from shapely.geometry import LineString, Polygon
 
 from kelpod.contracts import (
     BuildingModel,
@@ -34,6 +37,8 @@ WINDOW_HEIGHT_M = 1.385
 MIN_LINTEL_M = 0.05
 """Minimum wall left above an opening head."""
 MIN_OPENING_HEIGHT_M = 0.30
+WALL_ROOM_TOL_M = 0.05
+"""A wall belongs to a room if its body comes this close to the room polygon."""
 
 
 def _opening_heights(kind: OpeningKind, sill: float | None, height: float | None, storey_h: float):
@@ -57,22 +62,43 @@ def build_model(
         raise ValueError(f"storey height {storey_height_m} m is too low")
     nodes = {n.id: (n.x, n.y) for n in graph.nodes}
 
+    # Rooms with a floor level or clear height written on the plan (a raised extension, a lower
+    # ceiling); every other room uses the storey floor and storey height.
+    levels = []
+    for r in graph.rooms:
+        if len(r.polygon) >= 3:
+            floor = r.floor_m if r.floor_m is not None else 0.0
+            height = r.height_m if r.height_m is not None else storey_height_m
+            levels.append((Polygon(r.polygon), floor, floor + height))
+    use_levels = any(r.floor_m is not None or r.height_m is not None for r in graph.rooms)
+
     walls: list[Wall3D] = []
     lengths: dict[int, float] = {}
+    bases: dict[int, float] = {}
+    heights: dict[int, float] = {}
     for w in graph.walls:
         p0, p1 = nodes[w.start], nodes[w.end]
         length = math.dist(p0, p1)
         if length < 1e-6:
             continue  # degenerate wall, nothing to extrude
         lengths[w.id] = length
+        base, top = 0.0, storey_height_m
+        if use_levels:
+            body = LineString([p0, p1]).buffer(w.thickness_m / 2 + WALL_ROOM_TOL_M)
+            near = [(f, t) for poly, f, t in levels if body.intersects(poly)]
+            if near:
+                # the wall runs from the lowest floor to the highest ceiling beside it
+                base, top = min(f for f, _ in near), max(t for _, t in near)
+        bases[w.id], heights[w.id] = base, top - base
         walls.append(
             Wall3D(
                 id=w.id,
                 start=p0,
                 end=p1,
                 thickness_m=w.thickness_m,
-                height_m=storey_height_m,
+                height_m=top - base,
                 kind=w.kind,
+                base_m=base,
             )
         )
 
@@ -85,7 +111,21 @@ def build_model(
         if width < 0.05:
             continue
         offset = min(max(o.offset_m, 0.0), length - width)
-        sill, height = _opening_heights(o.kind, o.sill_m, o.height_m, storey_height_m)
+        # sill above the floor of the room the opening serves (windows: the highest floor
+        # beside it, doors: the lowest), measured from the wall's bottom
+        floor = bases[o.wall_id]
+        if use_levels:
+            w = next(g for g in graph.walls if g.id == o.wall_id)
+            p0, p1 = nodes[w.start], nodes[w.end]
+            spot = LineString([p0, p1]).interpolate(offset + width / 2).buffer(
+                w.thickness_m / 2 + WALL_ROOM_TOL_M + 0.05
+            )
+            floors = [f for poly, f, _ in levels if spot.intersects(poly)]
+            if floors:
+                floor = max(floors) if o.kind == OpeningKind.WINDOW else min(floors)
+        rel_h = heights[o.wall_id] - (floor - bases[o.wall_id])
+        sill, height = _opening_heights(o.kind, o.sill_m, o.height_m, rel_h)
+        sill += floor - bases[o.wall_id]
         openings.append(
             Opening3D(
                 id=o.id,
@@ -111,8 +151,9 @@ def build_model(
                 id=r.id,
                 name=r.name or f"Raum {i}",
                 polygon=pts,
-                height_m=storey_height_m,
+                height_m=r.height_m if r.height_m is not None else storey_height_m,
                 area_m2=abs(poly.area),
+                floor_m=r.floor_m if r.floor_m is not None else 0.0,
             )
         )
 

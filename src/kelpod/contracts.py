@@ -248,6 +248,10 @@ class Room(_Model):
     area_m2: float
     stamp_area_m2: float | None = None
     """Area written on the room stamp, if any (for cross-checking)."""
+    height_m: float | None = None
+    """Clear room height written in the room (``Raumhöhe= 2,84m``), if any."""
+    floor_m: float | None = None
+    """Finished floor level written in the room (``+1,27 OKFF``), relative to the storey."""
 
 
 class ConsistencyReport(_Model):
@@ -305,6 +309,8 @@ class Wall3D(_Model):
     thickness_m: float
     height_m: float
     kind: WallKind = WallKind.UNKNOWN
+    base_m: float = 0.0
+    """Bottom of the wall above the storey elevation (raised parts of a storey)."""
 
 
 class Opening3D(_Model):
@@ -323,6 +329,8 @@ class Space(_Model):
     polygon: list[Point]
     height_m: float
     area_m2: float
+    floor_m: float = 0.0
+    """Floor level above the storey elevation (e.g. a raised extension)."""
 
 
 class Storey(_Model):

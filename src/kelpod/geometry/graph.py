@@ -447,6 +447,108 @@ def find_rooms(nodes: list[Node], walls: list[Wall], prm: GeometryParams) -> tup
     return rooms, n_small
 
 
+def drop_exterior_appendages(
+    nodes: list[Node], walls: list[Wall], rooms: list[Room], prm: GeometryParams
+) -> tuple[list[Node], list[Wall], list[Room], list[float]]:
+    """Remove small unnamed "rooms" outside the building's thick outer walls (an entrance
+    landing, a porch drawn with its own outline) and the walls that only bound them.
+
+    The outer shell is the union of all walls at least ``exterior_min_t_m`` thick and of all
+    named rooms, with holes filled. An unnamed room up to ``appendage_max_m2`` that lies mostly
+    outside that shell is not part of the storey. Unnamed rooms inside the shell (a room whose
+    stamp OCR missed) are never touched. Returns the kept nodes, walls, rooms and the areas of
+    the dropped rooms."""
+    from shapely.geometry import LineString
+
+    pos = {n.id: (n.x, n.y) for n in nodes}
+    bodies = {
+        w.id: LineString([pos[w.start], pos[w.end]]).buffer(w.thickness_m / 2, cap_style=3)
+        for w in walls
+        if pos[w.start] != pos[w.end]
+    }
+    thick = [
+        bodies[w.id] for w in walls if w.id in bodies and w.thickness_m >= prm.exterior_min_t_m
+    ]
+    named = [Polygon(r.polygon) for r in rooms if r.name]
+    if not thick or not named:
+        return nodes, walls, rooms, []
+    u = unary_union([*thick, *named])
+    parts = [u] if u.geom_type == "Polygon" else list(getattr(u, "geoms", []))
+    shell = unary_union([Polygon(g.exterior) for g in parts if g.geom_type == "Polygon"])
+    drop, keep = [], []
+    for r in rooms:
+        poly = Polygon(r.polygon)
+        if (
+            r.name is None
+            and r.area_m2 <= prm.appendage_max_m2
+            and poly.intersection(shell).area < 0.5 * poly.area
+        ):
+            drop.append(r)
+        else:
+            keep.append(r)
+    if not drop:
+        return nodes, walls, rooms, []
+    tol = 0.03
+    dropped = [Polygon(r.polygon).buffer(tol) for r in drop]
+    kept = [Polygon(r.polygon).buffer(tol) for r in keep]
+    out_walls = []
+    for w in walls:
+        body = bodies.get(w.id)
+        if (
+            body is not None
+            and any(body.intersects(d) for d in dropped)
+            and not any(body.intersects(k) for k in kept)
+        ):
+            continue
+        out_walls.append(w)
+    used = {w.start for w in out_walls} | {w.end for w in out_walls}
+    out_nodes = [n for n in nodes if n.id in used]
+    for i, r in enumerate(keep):
+        r.id = i
+    return out_nodes, out_walls, keep, [r.area_m2 for r in drop]
+
+
+def room_levels(rooms: list[Room], texts: list[tuple[str, Point]]) -> None:
+    """Set each room's clear height and floor level from ``Raumhöhe= 2,33m`` / ``+1,27 OKFF``
+    texts written inside it (first match per room; rooms without such text stay ``None``)."""
+    from kelpod.ocr.parse import parse_floor_level, parse_room_height
+
+    polys = [Polygon(r.polygon) for r in rooms]
+    for text, p in texts:
+        h, lvl = parse_room_height(text), parse_floor_level(text)
+        if h is None and lvl is None:
+            continue
+        sp = SPoint(p)
+        i = next((k for k, poly in enumerate(polys) if poly.contains(sp)), None)
+        if i is None:
+            continue
+        if h is not None and rooms[i].height_m is None:
+            rooms[i].height_m = h
+        if lvl is not None and rooms[i].floor_m is None:
+            rooms[i].floor_m = lvl
+    # a room without a level mark shares the floor level of a neighbouring room (across one
+    # wall) that has one, if both state the same clear height (same part of the building,
+    # e.g. two rooms of a raised extension where only one carries the "+1,27 OKFF" mark)
+    near = [p.buffer(0.6) for p in polys]
+    changed = True
+    while changed:
+        changed = False
+        for i, r in enumerate(rooms):
+            if r.floor_m is not None or r.height_m is None:
+                continue
+            for j, o in enumerate(rooms):
+                if (
+                    j != i
+                    and o.floor_m is not None
+                    and o.height_m is not None
+                    and abs(o.height_m - r.height_m) < 0.005
+                    and near[i].intersects(polys[j])
+                ):
+                    r.floor_m = o.floor_m
+                    changed = True
+                    break
+
+
 def label_rooms(
     rooms: list[Room], stamps: list[tuple[RoomStamp, Point]], issues: list[str]
 ) -> None:

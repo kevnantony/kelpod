@@ -398,7 +398,9 @@ class _Writer:
         ifcopenshell.api.geometry.edit_object_placement(
             f,
             product=wall,
-            matrix=_matrix((origin[0], origin[1], storey.elevation_m), (d[0], d[1])),
+            matrix=_matrix(
+                (origin[0], origin[1], storey.elevation_m + w.base_m), (d[0], d[1])
+            ),
         )
         body = ifcopenshell.api.geometry.add_wall_representation(
             f,
@@ -456,7 +458,7 @@ class _Writer:
         n = np.array([-d[1], d[0]])
         t = w.thickness_m
         along = np.asarray(w.start) + d * o.offset_m
-        z = storey.elevation_m + o.sill_m
+        z = storey.elevation_m + w.base_m + o.sill_m
 
         # Opening box: local x along the wall, y across it, from the face at -t/2 - margin.
         depth = t + 2 * OPENING_MARGIN_M
@@ -551,7 +553,9 @@ class _Writer:
         else:
             space.PredefinedType = "INTERNAL"
         ifcopenshell.api.geometry.edit_object_placement(
-            f, product=space, matrix=_matrix((0.0, 0.0, storey.elevation_m), (1.0, 0.0))
+            f,
+            product=space,
+            matrix=_matrix((0.0, 0.0, storey.elevation_m + s.floor_m), (1.0, 0.0)),
         )
         rep = ifcopenshell.api.geometry.add_slab_representation(
             f, context=self.body, depth=s.height_m, polyline=_closed(s.polygon)

@@ -32,9 +32,11 @@ from .graph import (
     Seg,
     attach_openings,
     close_open_rooms,
+    drop_exterior_appendages,
     find_rooms,
     label_rooms,
     node_segments,
+    room_levels,
     snap_free,
 )
 from .lines import (
@@ -42,6 +44,7 @@ from .lines import (
     WallM,
     classify,
     cluster_lines,
+    drop_reveal_lines,
     merge_and_bridge,
     merge_staircases,
     snap_ends,
@@ -141,6 +144,12 @@ def _run(
     pieces, free = classify(walls_m, prm)
     lines = cluster_lines(pieces, prm)
     pieces, synthetic = merge_and_bridge(pieces, lines, openings_m, prm, issues)
+    pieces, n_reveal = drop_reveal_lines(pieces, openings_m, prm)
+    if n_reveal:
+        issues.append(
+            f"Ignored {n_reveal} thin line(s) in front of a thick wall at a door "
+            "(door frame or reveal, not a wall)."
+        )
     pieces = snap_ends(pieces, prm)
 
     # 3. dimension fit -------------------------------------------------------------------------
@@ -233,6 +242,15 @@ def _run(
         )
     stamps = [(st, frame.to_m(st.anchor)) for st in ocr.room_stamps if _finite(*st.anchor)]
     label_rooms(rooms, stamps, issues)
+    nodes, walls, rooms, dropped = drop_exterior_appendages(nodes, walls, rooms, prm)
+    texts = [(it.text, frame.to_m(it.center)) for it in ocr.items if _finite(*it.center)]
+    room_levels(rooms, texts)
+    if dropped:
+        issues.append(
+            f"Removed {len(dropped)} small unnamed area(s) outside the outer walls "
+            f"({', '.join(f'{a:.2f} m²' for a in dropped)}; e.g. an entrance landing) and the "
+            "walls that only enclosed them."
+        )
 
     all_openings = [
         OpeningM(o.kind, frame.correct(o.p0), frame.correct(o.p1), o.synthetic)

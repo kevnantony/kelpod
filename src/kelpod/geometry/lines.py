@@ -362,6 +362,32 @@ def _covering_opening(
     return None
 
 
+def _walled_alongside(
+    lid: int, line: Line, lo: float, hi: float, t: float, flat: list[Piece], lines: list[Line]
+) -> bool:
+    """True if a parallel wall on a neighbouring line, whose body touches this line's body,
+    spans at least 80 % of the gap (lo, hi). Bridging such a gap would only duplicate that wall
+    (e.g. a thick chimney block next to a thin partition with a door: bridging would stretch the
+    block along the whole partition)."""
+    if hi - lo <= 1e-6:
+        return False
+    spans: dict[int, list[float]] = {}
+    for q in flat:
+        if q.line == lid or q.orient != line.orient:
+            continue
+        if abs(lines[q.line].coord - line.coord) > 0.5 * (t + q.t) + 0.02:
+            continue
+        a, b = max(q.a, lo), min(q.b, hi)
+        if b <= a and not (q.a <= hi and q.b >= lo):
+            continue
+        s = spans.setdefault(q.line, [q.a, q.b])
+        s[0], s[1] = min(s[0], q.a), max(s[1], q.b)
+    for a, b in spans.values():
+        if min(b, hi) - max(a, lo) >= 0.8 * (hi - lo):
+            return True
+    return False
+
+
 def merge_and_bridge(
     pieces: list[Piece],
     lines: list[Line],
@@ -393,6 +419,9 @@ def merge_and_bridge(
             if gap > prm.max_bridge_m:
                 res.append(p)
                 continue
+            if _walled_alongside(lid, line, lo, hi, max(cur.t, p.t), flat, lines):
+                res.append(p)  # a parallel wall right next to it already closes the gap
+                continue
             covered = _covering_opening(line, lo, hi, max(cur.t, p.t), openings) is not None
             ja, jb = junction_at(cur, lo, flat, prm), junction_at(p, hi, flat, prm)
             free_ends = ja is None and jb is None
@@ -412,6 +441,22 @@ def merge_and_bridge(
                 synthetic.append(OpeningM(OpeningKind.UNKNOWN, a, b, synthetic=True))
             if _compatible(cur, p, prm):
                 _absorb(cur, p)
+            elif covered and gap > prm.small_gap_m:
+                # a doorway between two wall blocks of different thickness: fill it with its own
+                # piece (the thinner thickness) instead of stretching both blocks to the middle,
+                # so that the opening lies on one wall and is not cut at the split
+                res.append(
+                    Piece(
+                        line.orient,
+                        line.coord,
+                        lo,
+                        hi,
+                        min(cur.t, p.t),
+                        cur.kind if cur.t <= p.t else p.kind,
+                        line=lid,
+                    )
+                )
+                res.append(p)
             else:
                 m = (lo + hi) / 2
                 cur.b, p.a = m, m
@@ -425,6 +470,41 @@ def merge_and_bridge(
     for p in out:
         p.t = snap_thickness(p.t, prm)
     return out, synthetic
+
+
+def drop_reveal_lines(
+    pieces: list[Piece], openings: list[OpeningM], prm: GeometryParams
+) -> tuple[list[Piece], int]:
+    """Drop thin "walls" that are only the frame line of a doorway in front of a thick wall.
+
+    A piece at most ``reveal_max_t_m`` thick, parallel to a wall at least ``exterior_min_t_m``
+    thick whose face is at most ``reveal_gap_m`` away, overlapped along at least 80 % of its
+    length by that wall, and with a door on or next to it, is the drawn door frame or reveal of
+    an opening through the thick wall, not a wall of its own."""
+    drop = set()
+    doors = [o for o in openings if o.kind == OpeningKind.DOOR]
+    for i, p in enumerate(pieces):
+        if p.t > prm.reveal_max_t_m or p.b - p.a <= 1e-6:
+            continue
+        has_door = False
+        for o in doors:
+            mx, my = o.mid
+            a, c = (mx, my) if p.orient == "h" else (my, mx)
+            if p.a - 0.3 <= a <= p.b + 0.3 and abs(c - p.c) <= prm.reveal_gap_m + 0.1:
+                has_door = True
+                break
+        if not has_door:
+            continue
+        for q in pieces:
+            if q is p or q.orient != p.orient or q.t < prm.exterior_min_t_m:
+                continue
+            face_gap = abs(q.c - p.c) - q.t / 2 - p.t / 2
+            if face_gap > prm.reveal_gap_m:
+                continue
+            if min(p.b, q.b) - max(p.a, q.a) >= 0.8 * (p.b - p.a):
+                drop.add(i)
+                break
+    return [p for i, p in enumerate(pieces) if i not in drop], len(drop)
 
 
 def snap_ends(pieces: list[Piece], prm: GeometryParams) -> list[Piece]:
