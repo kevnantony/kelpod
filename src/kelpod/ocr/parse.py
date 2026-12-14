@@ -171,11 +171,24 @@ _AREA_RE = re.compile(
 )
 
 
+_AREA_SPACED_RE = re.compile(
+    r"(?:^|(?<=\s)|(?<=[:=]))(?P<int>[0-9]{1,3})\s(?P<frac>[0-9]{2})"
+    r"\s*(?i:m\s?²|m\s?2|qm)\.?\s*$",
+)
+
+
 def parse_area(text: str) -> tuple[float, str] | None:
     """Find an area at the end of ``text``: returns ``(m², text before the area)`` or ``None``.
 
     ``14,52 m²`` -> (14.52, ""), ``Wohnen 14,52 m2`` -> (14.52, "Wohnen"), ``7,9 qm`` -> (7.9, "").
+    ``13 39 m²`` -> (13.39, ""): two digits after a space are the decimals whose point OCR lost.
     """
+    m = _AREA_SPACED_RE.search(text.strip())
+    if m:
+        # "13 39 m²": OCR lost the small decimal point of an area written with two decimals
+        value = int(m.group("int")) + int(m.group("frac")) / 100.0
+        if 0.3 <= value <= 500.0:
+            return value, text.strip()[: m.start()].strip(" :=-")
     m = _AREA_RE.search(text.strip())
     if not m:
         return None
@@ -194,6 +207,7 @@ ROOM_NAMES: dict[str, str] = {
     "essen": "Essen", "esszimmer": "Esszimmer", "wohnen/essen": "Wohnen/Essen",
     "kuche": "Küche", "kochen": "Kochen", "kochnische": "Kochnische",
     "bad": "Bad", "dusche": "Dusche", "du": "Du", "wc": "WC", "bad/wc": "Bad/WC",
+    "luftraum": "Luftraum",
     "flur": "Flur", "diele": "Diele", "gang": "Gang", "windfang": "Windfang", "vorraum": "Vorraum",
     "schlafen": "Schlafen", "schlafzimmer": "Schlafzimmer", "eltern": "Eltern",
     "kind": "Kind", "kinderzimmer": "Kinderzimmer", "kinder": "Kinder",

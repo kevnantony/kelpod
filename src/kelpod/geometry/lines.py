@@ -26,6 +26,115 @@ class WallM:
     p1: Point
     t: float
     kind: WallKind
+    fitted: bool = False
+    """True if this wall was rebuilt from a staircase of axis pieces (see merge_staircases)."""
+
+
+def merge_staircases(
+    walls: list[WallM], prm: GeometryParams, openings: list[OpeningM] | None = None
+) -> tuple[list[WallM], int]:
+    """Rebuild slanted walls that the segmenter delivered as staircases of short axis pieces.
+
+    Axis-only vectorisers turn a wall drawn a few degrees off the axes into a chain of short
+    horizontal (or vertical) pieces, each shifted across the wall by a few pixels. Seen one by
+    one, those pieces are stubs that the later steps drop, so the room behind the wall never
+    closes. A chain of at least ``stair_min_pieces`` pieces that follow each other end to start,
+    step across the wall in one direction and whose midpoints lie on a straight line is replaced
+    by one straight wall along that line. A longer gap is allowed where a detected door or window
+    sits in it. Returns the new wall list and the number of chains."""
+
+    def opening_in_gap(orient: str, a0: float, a1: float, c0: float, c1: float) -> bool:
+        for o in openings or ():
+            mx, my = o.mid
+            a, c = (mx, my) if orient == "h" else (my, mx)
+            if a0 <= a <= a1 and abs(c - (c0 + c1) / 2) <= prm.stair_max_step_m + 0.1:
+                return True
+        return False
+
+    out: list[WallM] = []
+    used: set[int] = set()
+    n_chains = 0
+    for orient in ("h", "v"):
+        cand = []
+        for i, w in enumerate(walls):
+            (x0, y0), (x1, y1) = w.p0, w.p1
+            dx, dy = x1 - x0, y1 - y0
+            if orient == "h" and abs(dy) <= 1e-6 and abs(dx) > 1e-6:
+                cand.append((min(x0, x1), max(x0, x1), y0, w.t, i))
+            elif orient == "v" and abs(dx) <= 1e-6 and abs(dy) > 1e-6:
+                cand.append((min(y0, y1), max(y0, y1), x0, w.t, i))
+        cand.sort()
+        taken: set[int] = set()
+        for k, first in enumerate(cand):
+            if first[4] in taken or first[4] in used:
+                continue
+            chain = [first]
+            sign = 0
+            while True:
+                last = chain[-1]
+                best = None
+                for q in cand[k + 1 :]:
+                    if q[4] in taken or q[4] in used or q in chain:
+                        continue
+                    gap = q[0] - last[1]
+                    if gap < -prm.stair_overlap_m:
+                        continue
+                    if gap > prm.stair_max_gap_m and not (
+                        gap <= prm.max_bridge_m
+                        and opening_in_gap(orient, last[1], q[0], last[2], q[2])
+                    ):
+                        continue
+                    step = q[2] - last[2]
+                    if abs(step) > prm.stair_max_step_m:
+                        continue
+                    if sign and step and (step > 0) != (sign > 0):
+                        continue
+                    if abs(q[3] - last[3]) > max(prm.stair_thickness_m, 0.5 * max(q[3], last[3])):
+                        continue
+                    if best is None or abs(gap) < abs(best[0] - last[1]):
+                        best = q
+                if best is None:
+                    break
+                step = best[2] - last[2]
+                if step and not sign:
+                    sign = 1 if step > 0 else -1
+                chain.append(best)
+            if len(chain) < prm.stair_min_pieces:
+                continue
+            # straight-line fit through the piece midpoints, weighted by piece length
+            mids = [((a0 + a1) / 2, c, a1 - a0) for a0, a1, c, _, _ in chain]
+            sw = sum(m[2] for m in mids)
+            ma = sum(m[0] * m[2] for m in mids) / sw
+            mc = sum(m[1] * m[2] for m in mids) / sw
+            saa = sum(m[2] * (m[0] - ma) ** 2 for m in mids)
+            if saa <= 1e-9:
+                continue
+            slope = sum(m[2] * (m[0] - ma) * (m[1] - mc) for m in mids) / saa
+            ang = math.degrees(math.atan(abs(slope)))
+            resid = max(abs(mc + slope * (m[0] - ma) - m[1]) for m in mids)
+            span = chain[-1][1] - chain[0][0]
+            if (
+                ang < prm.stair_min_deg
+                or resid > prm.stair_max_resid_m
+                or span < prm.stair_min_len_m
+            ):
+                continue
+            a_start, a_end = chain[0][0], chain[-1][1]
+            c_start, c_end = mc + slope * (a_start - ma), mc + slope * (a_end - ma)
+            ts = sorted(c[3] for c in chain)
+            t = ts[len(ts) // 2] * math.cos(math.atan(abs(slope)))
+            if orient == "h":
+                p0, p1 = (a_start, c_start), (a_end, c_end)
+            else:
+                p0, p1 = (c_start, a_start), (c_end, a_end)
+            kind = walls[chain[0][4]].kind
+            out.append(WallM(p0, p1, t, kind, fitted=True))
+            for c in chain:
+                taken.add(c[4])
+            n_chains += 1
+        used |= taken
+    out += [w for i, w in enumerate(walls) if i not in used]
+    return out, n_chains
 
 
 @dataclass
@@ -92,6 +201,10 @@ def classify(walls: list[WallM], prm: GeometryParams) -> tuple[list[Piece], list
         # short pieces have noisy angles: also accept a small absolute deviation across the wall
         tol_abs = max(prm.snap_abs_m, 0.5 * w.t)
         snap = prm.snap_short_deg if length < prm.short_piece_m else prm.snap_deg
+        if w.fitted:
+            # a rebuilt slanted wall is slanted on purpose: keep it unless it is nearly straight
+            snap = min(snap, prm.stair_keep_deg)
+            tol_abs = 0.0
         if min(ang, 180.0 - ang) <= snap or (abs(dy) <= tol_abs and abs(dx) > abs(dy)):
             pieces.append(Piece("h", (y0 + y1) / 2, min(x0, x1), max(x0, x1), w.t, w.kind))
         elif abs(ang - 90.0) <= snap or (abs(dx) <= tol_abs and abs(dy) > abs(dx)):

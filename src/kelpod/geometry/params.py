@@ -26,6 +26,23 @@ class GeometryParams:
     max_skew_deg: float = 6.0
     """Residual page skew estimated from the walls and removed if below this."""
 
+    # slanted walls delivered as staircases of axis pieces (see lines.merge_staircases)
+    stair_min_pieces: int = 3
+    stair_max_gap_m: float = 0.10
+    """Consecutive staircase pieces follow each other with at most this gap along the wall..."""
+    stair_overlap_m: float = 0.10
+    """...or overlap by at most this."""
+    stair_max_step_m: float = 0.15
+    """Largest step across the wall between two consecutive pieces."""
+    stair_thickness_m: float = 0.15
+    stair_min_deg: float = 3.0
+    """Chains whose fitted line is closer than this to the axis are left as they are."""
+    stair_max_resid_m: float = 0.05
+    """All piece midpoints must lie within this distance of the fitted line."""
+    stair_min_len_m: float = 0.6
+    stair_keep_deg: float = 3.0
+    """A rebuilt slanted wall stays slanted if it is at least this far from the axes."""
+
     # clustering and merging along a wall line
     line_tol_m: float = 0.06
     line_tol_rel: float = 0.4
@@ -63,6 +80,9 @@ class GeometryParams:
     close_free_m: float = 0.40
     """Closures up to this length are gaps next to a wall end or wall (cut by an opening, segmentation dropouts) and always kept; longer ones are kept only
     if they close a room ring."""
+    stamp_split_m: float = 1.2
+    """A closure up to this length that only splits a closed room is still kept if it separates
+    two room stamps (see graph.close_open_rooms)."""
     min_component_share: float = 0.25
     """Wall groups without a loop and shorter than this share of the main group are dropped."""
 

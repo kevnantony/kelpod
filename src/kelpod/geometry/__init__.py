@@ -37,7 +37,15 @@ from .graph import (
     node_segments,
     snap_free,
 )
-from .lines import OpeningM, WallM, classify, cluster_lines, merge_and_bridge, snap_ends
+from .lines import (
+    OpeningM,
+    WallM,
+    classify,
+    cluster_lines,
+    merge_and_bridge,
+    merge_staircases,
+    snap_ends,
+)
 from .params import GeometryParams
 from .scale import (
     Frame,
@@ -124,6 +132,12 @@ def _run(
     ]
 
     # 2. axis lines ----------------------------------------------------------------------------
+    walls_m, n_stairs = merge_staircases(walls_m, prm, openings_m)
+    if n_stairs:
+        issues.append(
+            f"Rebuilt {n_stairs} slanted wall(s) from stepped wall pieces; "
+            "please check their angles."
+        )
     pieces, free = classify(walls_m, prm)
     lines = cluster_lines(pieces, prm)
     pieces, synthetic = merge_and_bridge(pieces, lines, openings_m, prm, issues)
@@ -194,7 +208,8 @@ def _run(
     nodes, walls = gb.finish()
     n_closed = 0
     if prm.close_ray_m > 0:
-        segs, n_closed = close_open_rooms(_segs_of(nodes, walls), prm)
+        stamp_pts = [frame.to_m(st.anchor) for st in ocr.room_stamps if _finite(*st.anchor)]
+        segs, n_closed = close_open_rooms(_segs_of(nodes, walls), prm, stamp_pts)
         if n_closed:
             segs = node_segments(segs, eps=prm.node_tol_m / 2)
             gb = GraphBuilder(segs, prm)

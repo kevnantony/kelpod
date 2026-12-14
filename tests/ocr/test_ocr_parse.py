@@ -93,6 +93,11 @@ def test_brh_keyword():
         ("12,3 M2", 12.3, ""),
         ("Wohnen 14,52 m²", 14.52, "Wohnen"),
         ("Bad: 4,10 m2", 4.10, "Bad"),
+        # decimal point lost by OCR on CAD plans written with points ("13.39 m²")
+        ("13 39 m²", 13.39, ""),
+        ("Kochen 13 39 m²", 13.39, "Kochen"),
+        ("4 71 m²", 4.71, ""),
+        ("6.93 m²", 6.93, ""),
     ],
 )
 def test_parse_area(text, area, before):
@@ -102,7 +107,7 @@ def test_parse_area(text, area, before):
     assert res[1] == before
 
 
-@pytest.mark.parametrize("text", ["14,52", "Wohnen", "m²", "BRH 0,90"])
+@pytest.mark.parametrize("text", ["14,52", "Wohnen", "m²", "BRH 0,90", "Raumhöhe= 2 84m"])
 def test_parse_area_rejects(text):
     assert parse_area(text) is None
 

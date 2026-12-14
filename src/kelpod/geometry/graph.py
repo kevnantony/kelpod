@@ -133,11 +133,27 @@ def _enclosed_area(segs: list[Seg], prm: GeometryParams) -> float:
     return sum(r.area_m2 for r in find_rooms(nodes, walls, prm)[0])
 
 
-def close_open_rooms(segs: list[Seg], prm: GeometryParams) -> tuple[list[Seg], int]:
+def _rooms_with_stamps(segs: list[Seg], prm: GeometryParams, stamps: list[Point]) -> int:
+    """Number of closed rooms that contain at least one room stamp."""
+    from shapely.geometry import Point as SPoint
+    from shapely.geometry import Polygon
+
+    gb = GraphBuilder(node_segments(segs, eps=prm.node_tol_m / 2), prm)
+    nodes, walls = gb.finish()
+    rooms = find_rooms(nodes, walls, prm)[0]
+    polys = [Polygon(r.polygon) for r in rooms if len(r.polygon) >= 3]
+    return sum(1 for poly in polys if any(poly.contains(SPoint(p)) for p in stamps))
+
+
+def close_open_rooms(
+    segs: list[Seg], prm: GeometryParams, stamps: list[Point] | None = None
+) -> tuple[list[Seg], int]:
     """Like :func:`close_free_ends`, but a closure longer than ``close_free_m`` is kept only if
     it is needed to close a room ring (the enclosed room area drops by more than
     ``min_room_area_m2`` when it is left out; merely splitting a closed room does not count), so
-    partitions that really end freely stay free."""
+    partitions that really end freely stay free. Exception: a closure up to ``stamp_split_m``
+    that separates room stamps (two named rooms that would otherwise share one room) is kept,
+    because the stamps show that a wall belongs there."""
     cands = closure_candidates(segs, prm)
     if not cands:
         return list(segs), 0
@@ -157,6 +173,12 @@ def close_open_rooms(segs: list[Seg], prm: GeometryParams) -> tuple[list[Seg], i
         keep[k] = False
         a = _enclosed_area(build(), prm)
         if a > best - prm.min_room_area_m2:
+            if stamps and cands[k][2] <= prm.stamp_split_m:
+                without = _rooms_with_stamps(build(), prm, stamps)
+                keep[k] = True
+                if _rooms_with_stamps(build(), prm, stamps) > without:
+                    continue  # it separates named rooms: keep it
+                keep[k] = False
             best = min(best, a)  # not needed
         else:
             keep[k] = True
@@ -202,8 +224,10 @@ def closure_candidates(segs: list[Seg], prm: GeometryParams) -> list[tuple[int, 
                 # the wall must not bend: the join lies (nearly) in the wall's own direction
                 lateral = abs(_cross(u, (c[0] - n_pt[0], c[1] - n_pt[1])))
                 ahead = (c[0] - n_pt[0]) * u[0] + (c[1] - n_pt[1]) * u[1]
-                if lateral <= max(0.05, 0.3 * abs(ahead)) and ahead >= -0.05 and (
-                    best is None or d < best[0]
+                if (
+                    lateral <= max(0.05, 0.3 * abs(ahead))
+                    and ahead >= -0.05
+                    and (best is None or d < best[0])
                 ):
                     best = (d, c)
                     continue
@@ -428,6 +452,7 @@ def label_rooms(
 ) -> None:
     polys = [Polygon(r.polygon) for r in rooms]
     chosen: dict[int, tuple[float, RoomStamp]] = {}
+    others: dict[int, list[tuple[RoomStamp, Point]]] = {}
     lost = []
     for st, p in stamps:
         sp = SPoint(p)
@@ -435,6 +460,7 @@ def label_rooms(
         if hit is None:
             lost.append(st.name)
             continue
+        others.setdefault(hit, []).append((st, p))
         d = polys[hit].representative_point().distance(sp)
         score = d - st.confidence  # prefer confident, central stamps
         if hit in chosen:
@@ -448,6 +474,16 @@ def label_rooms(
     for i, (_, st) in chosen.items():
         rooms[i].name = st.name
         rooms[i].stamp_area_m2 = st.area_m2
+        # several differently named stamps in one room (open plan, e.g. Wohnen and Essen with
+        # only a beam between them): keep all names, left to right, and add up their areas
+        group = sorted(others[i], key=lambda sp: (sp[1][0], -sp[1][1]))
+        names = list(dict.fromkeys(g.name for g, _ in group))
+        if len(names) > 1:
+            rooms[i].name = " / ".join(names)
+            areas = [g.area_m2 for g, _ in group]
+            rooms[i].stamp_area_m2 = (
+                round(sum(areas), 2) if all(a is not None for a in areas) else None
+            )
     if lost:
         issues.append(
             f"{len(lost)} room stamp(s) lie outside every closed room ({', '.join(lost[:5])}); "
