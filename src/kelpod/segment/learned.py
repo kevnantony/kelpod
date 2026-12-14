@@ -79,7 +79,11 @@ class _OnnxModel:
         so = ort.SessionOptions()
         # explicit thread count (usable CPUs, capped): ORT's default pins threads to CPUs that
         # may lie outside a Slurm/cgroup allocation
-        so.intra_op_num_threads = threads or min(8, len(os.sched_getaffinity(0)))
+        try:
+            avail = len(os.sched_getaffinity(0))
+        except AttributeError:  # macOS / Windows
+            avail = os.cpu_count() or 1
+        so.intra_op_num_threads = threads or max(1, min(8, avail))
         self.sess = ort.InferenceSession(str(path), so, providers=["CPUExecutionProvider"])
         meta = self.sess.get_modelmeta().custom_metadata_map
         self.meta = json.loads(meta.get("kelpod", "{}"))
